@@ -2,6 +2,8 @@
 
 Lightweight browser extension that lets you hover any element on a page and copy its
 selector path for E2E tests — Playwright, Cypress, or plain CSS / XPath.
+It also adds a DevTools panel, `curl + response`, that shows network traffic and copies a
+selected request as a cURL command followed by `# response` and the response body.
 
 Ships as a single codebase with two builds:
 
@@ -18,8 +20,8 @@ templates/   picker_ui.j2 — the picker UI markup (Jinja2)
 themes/      carbon.json (default), midnight.json, paper.json — UI color tokens
 tools/       build_ui.py — renders template + theme into firefox/picker.js
 docs/        a3-design-reference.html — static mock of the default theme
-firefox/     Firefox extension source (MV2) — background.js, picker.js*, icons/, manifest.json
-chromium/    Chromium extension source (MV3) — background.js, picker.js*, icons/, manifest.json
+firefox/     Firefox extension source (MV2) — background.js, picker.js*, devtools.*, panel.*, icons/, manifest.json
+chromium/    Chromium extension source (MV3) — background.js, picker.js*, devtools.*, panel.*, icons/, manifest.json
 store/       Store listing assets (appstore.png)
 dist/        Build output (gitignored)
 Makefile     Build / sync / lint / run helpers
@@ -159,6 +161,17 @@ make run-firefox     # needs Node; uses npx web-ext
 
 The overlay is injected as a closed shadow DOM, so it does not leak styles or script
 into the page.
+
+### DevTools: curl + response
+
+Open Inspect and select the **curl + response** panel. All HTTP(S) requests appear in a
+list; use the search box to filter by URL, method or status, the method selector to narrow
+it further, and **Clear** to empty the list. Click a row to inspect its headers, request
+body and response body in the pane on the right. Click **curl + response**, double-click a
+row, or right-click a row and choose **Copy cURL with Response** to copy that request's
+cURL command followed by `# response` and the formatted body. The list keeps the newest
+500 entries. In Firefox, open the native Network tab once first: the browser does not emit
+`onRequestFinished` until then.
 
 ### The picker UI
 
