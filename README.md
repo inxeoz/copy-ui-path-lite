@@ -164,11 +164,14 @@ into the page.
 
 ### DevTools: curl + response
 
-Open Inspect and select the **curl + response** panel. All HTTP(S) requests appear in a
-list; use the search box to filter by URL, method or status, the method selector to narrow
-it further, and **Clear** to empty the list. Click a row to inspect its headers, request
-body and response body in the pane on the right. Click **curl + response**, double-click a
-row, or right-click a row and choose **Copy cURL with Response** to copy that request's
+Open Inspect and select the **curl + response** panel. HTTP(S) and WebSocket requests appear in a
+list; use the search box to filter by URL, method or status, the method selector and the
+category chips (All, HTML, CSS, JS, XHR, Fonts, Images, Media, WS, Other) to narrow it
+further, and **Clear** to empty the list. Each row shows the response size and timing.
+Click a row to inspect its headers, request body and response body in the pane on the
+right; drag the divider between the list and the detail pane to resize them. Click
+**curl + response**, double-click a row, or right-click a row and choose
+**Copy cURL with Response** to copy that request's
 cURL command followed by `# response` and the formatted body. The list keeps the newest
 500 entries. In Firefox, open the native Network tab once first: the browser does not emit
 `onRequestFinished` until then.
@@ -259,7 +262,7 @@ make version    # print manifest versions
 
 ## Versions
 
-Both builds share one version number — currently **1.10.1**. `firefox/manifest.json`
+Both builds share one version number — currently **1.13.0**. `firefox/manifest.json`
 is the single source of truth; `make sync` copies its version into
 `chromium/manifest.json`, and every build runs `make check-versions` first, so the
 two can never drift apart.

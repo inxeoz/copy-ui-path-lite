@@ -6,25 +6,38 @@
 </head>
 <body>
   <header>
-    <span class="title">Network</span>
-    <button id="copy" type="button">curl + response</button>
+    <span class="title">curl + response</span>
+    <div class="controls">
+      <button id="copy" type="button">curl + response</button>
+      <input id="search" type="search" placeholder="Filter" aria-label="Filter requests">
+      <div class="categories" role="group" aria-label="Filter by resource type">
+        <button class="category active" data-type="all" type="button" aria-pressed="true">All</button>
+        <button class="category" data-type="html" type="button" aria-pressed="false">HTML</button>
+        <button class="category" data-type="css" type="button" aria-pressed="false">CSS</button>
+        <button class="category" data-type="js" type="button" aria-pressed="false">JS</button>
+        <button class="category" data-type="xhr" type="button" aria-pressed="false">XHR</button>
+        <button class="category" data-type="fonts" type="button" aria-pressed="false">Fonts</button>
+        <button class="category" data-type="images" type="button" aria-pressed="false">Images</button>
+        <button class="category" data-type="media" type="button" aria-pressed="false">Media</button>
+        <button class="category" data-type="ws" type="button" aria-pressed="false">WS</button>
+        <button class="category" data-type="other" type="button" aria-pressed="false">Other</button>
+      </div>
+      <select id="method" aria-label="Filter by method">
+        <option value="ALL">All methods</option>
+        <option>GET</option>
+        <option>POST</option>
+        <option>PUT</option>
+        <option>PATCH</option>
+        <option>DELETE</option>
+        <option>HEAD</option>
+        <option>OPTIONS</option>
+      </select>
+      <button id="clear" type="button">Clear</button>
+    </div>
   </header>
-  <div class="toolbar">
-    <input id="search" type="search" placeholder="Filter by URL, method or status" aria-label="Filter requests">
-    <select id="method" aria-label="Filter by method">
-      <option value="ALL">All methods</option>
-      <option>GET</option>
-      <option>POST</option>
-      <option>PUT</option>
-      <option>PATCH</option>
-      <option>DELETE</option>
-      <option>HEAD</option>
-      <option>OPTIONS</option>
-    </select>
-    <button id="clear" type="button">Clear</button>
-  </div>
   <div class="workspace">
     <div id="requests" class="requests" role="listbox" aria-label="Requests"></div>
+    <div id="splitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize request list" tabindex="0"></div>
     <section class="details">
       <div id="summary" class="summary">Select a request</div>
       <div class="tabs">

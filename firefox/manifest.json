@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "copy-ui-path-lite",
-  "version": "1.12.1",
+  "version": "1.13.0",
   "description": "Click the icon to pick an element and copy its selector path",
   "devtools_page": "devtools.html",
   "icons": {
