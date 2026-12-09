@@ -1,5 +1,18 @@
 console.log('[copy-ui-path-lite] background loaded');
 
+var NATIVE_HOST = 'com_copy_ui_path_lite';
+var SERVER_URL = 'http://127.0.0.1:18765/save';
+
+function saveViaServer(dataUrl) {
+  return fetch(SERVER_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dataUrl: dataUrl })
+  }).then(function (res) { return res.json(); })
+    .then(function (res) { return { path: res && res.path ? res.path : null, error: res && res.error ? res.error : null }; })
+    .catch(function (err) { return { path: null, error: String(err && err.message || err) }; });
+}
+
 browser.runtime.onMessage.addListener(function (msg, sender) {
   if (!msg || msg.action !== 'ctp-capture-visible') return;
   var opts = { format: 'png' };
@@ -12,6 +25,16 @@ browser.runtime.onMessage.addListener(function (msg, sender) {
       .then(function (dataUrl) { return { dataUrl: dataUrl }; })
       .catch(function (err) { return { dataUrl: null, error: String(err && err.message || err) }; });
   }
+});
+
+browser.runtime.onMessage.addListener(function (msg) {
+  if (!msg || msg.action !== 'ctp-save-image') return;
+  return browser.runtime.sendNativeMessage(NATIVE_HOST, { action: 'save-image', dataUrl: msg.dataUrl })
+    .then(function (res) {
+      if (res && res.path) return { path: res.path, error: null };
+      return saveViaServer(msg.dataUrl);
+    })
+    .catch(function () { return saveViaServer(msg.dataUrl); });
 });
 
 // ── Inject picker into a tab ──────────────────────────────────────

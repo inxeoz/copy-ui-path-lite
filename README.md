@@ -19,6 +19,7 @@ src/         picker.core.js — picker backend logic (never templated)
 templates/   picker_ui.j2 — the picker UI markup (Jinja2)
 themes/      carbon.json (default), midnight.json, paper.json — UI color tokens
 tools/       build_ui.py — renders template + theme into firefox/picker.js
+native/      host.py + install.py + server.py — saves captured images under /tmp/copy-ui-path-lite
 docs/        a3-design-reference.html — static mock of the default theme
 firefox/     Firefox extension source (MV2) — background.js, picker.js*, devtools.*, panel.*, icons/, manifest.json
 chromium/    Chromium extension source (MV3) — background.js, picker.js*, devtools.*, panel.*, icons/, manifest.json
@@ -260,9 +261,27 @@ make version    # print manifest versions
 
 `zip` is the only build dependency for packaging (the `.xpi` is a plain zip).
 
+## Image path capture
+
+The **Image path** setting is on by default. On copy, the picker asks the native
+messaging host in [`native/`](native/) to save the captured image under
+`/tmp/copy-ui-path-lite/` with a unique name, then adds its real path to the
+copied context. Install the host once per browser before using it:
+
+```bash
+python3 native/install.py firefox
+python3 native/install.py chromium --ext-dir chromium
+python3 native/install.py chrome   --ext-dir chromium
+```
+
+Chrome builds without native messaging in the service worker can use the optional
+sidecar instead: `python3 native/server.py` (127.0.0.1:18765). See
+[`native/README.md`](native/README.md) for details. **Image base64** remains
+independent; enable it only if you also want the base64 line.
+
 ## Versions
 
-Both builds share one version number — currently **1.13.0**. `firefox/manifest.json`
+Both builds share one version number — currently **1.14.0**. `firefox/manifest.json`
 is the single source of truth; `make sync` copies its version into
 `chromium/manifest.json`, and every build runs `make check-versions` first, so the
 two can never drift apart.

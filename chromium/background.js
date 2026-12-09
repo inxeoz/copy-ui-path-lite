@@ -1,5 +1,18 @@
 console.log('[copy-ui-path-lite] background loaded');
 
+var NATIVE_HOST = 'com_copy_ui_path_lite';
+var SERVER_URL = 'http://127.0.0.1:18765/save';
+
+function saveViaServer(dataUrl) {
+  return fetch(SERVER_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dataUrl: dataUrl })
+  }).then(function (res) { return res.json(); })
+    .then(function (res) { return { path: res && res.path ? res.path : null, error: res && res.error ? res.error : null }; })
+    .catch(function (err) { return { path: null, error: String(err && err.message || err) }; });
+}
+
 // Capture listener registered first so message API stays usable even if UI APIs fail.
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || msg.action !== 'ctp-capture-visible') return;
@@ -12,6 +25,37 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     chrome.tabs.captureVisibleTab(chrome.windows.WINDOW_ID_CURRENT, opts, done);
   } catch (e) {
     chrome.tabs.captureVisibleTab(opts, done);
+  }
+  return true;
+});
+
+chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
+  if (!msg || msg.action !== 'ctp-save-image') return;
+  var answered = false;
+  var reply = function (value) {
+    if (answered) return;
+    answered = true;
+    sendResponse(value);
+  };
+  try {
+    if (!chrome.runtime.connectNative) {
+      saveViaServer(msg.dataUrl).then(reply);
+      return true;
+    }
+    var port = chrome.runtime.connectNative(NATIVE_HOST);
+    var gotMessage = false;
+    port.onMessage.addListener(function (res) {
+      gotMessage = true;
+      if (res && res.path) reply({ path: res.path, error: null });
+      else saveViaServer(msg.dataUrl).then(reply);
+      port.disconnect();
+    });
+    port.onDisconnect.addListener(function () {
+      if (!gotMessage) saveViaServer(msg.dataUrl).then(reply);
+    });
+    port.postMessage({ action: 'save-image', dataUrl: msg.dataUrl });
+  } catch (e) {
+    saveViaServer(msg.dataUrl).then(reply);
   }
   return true;
 });

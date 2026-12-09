@@ -567,8 +567,8 @@
   function sendMessage(msg) {
     return new Promise(function (resolve) {
       try {
-        var chromeObj = window.chrome;
-        var browserObj = window.browser;
+        var chromeObj = globalThis.chrome;
+        var browserObj = globalThis.browser;
         if (chromeObj && chromeObj.runtime && chromeObj.runtime.sendMessage) {
           chromeObj.runtime.sendMessage(msg, function (res) {
             if (chromeObj.runtime.lastError) resolve({ dataUrl: null });
@@ -585,8 +585,21 @@
     });
   }
 
+  function saveImagePath(dataUrl) {
+    if (!settings.includeImagePath || !dataUrl) return Promise.resolve(null);
+    return sendMessage({ action: 'ctp-save-image', dataUrl: dataUrl }).then(function (res) {
+      return res && res.path ? res.path : null;
+    }).catch(function () { return null; });
+  }
+
+  function appendImageLines(text, dataUrl, imagePath) {
+    if (imagePath) text += '\n- Image path: "' + imagePath + '"';
+    if (dataUrl && settings.includeImageBase64) text += '\n- Image (base64): "' + dataUrl + '"';
+    return text;
+  }
+
   function captureElementScreenshot(el) {
-    if (!settings.includeImageBase64 || !el) return Promise.resolve(null);
+    if ((!settings.includeImagePath && !settings.includeImageBase64) || !el) return Promise.resolve(null);
     var rect = null;
     try { rect = el.getBoundingClientRect(); } catch (e) { rect = null; }
     if (!rect || !rect.width || !rect.height) { console.log('[copy-ui-path-lite] bad rect', rect && rect.width, rect && rect.height); return Promise.resolve(null); }
@@ -599,11 +612,23 @@
         var img = new Image();
         img.onload = function () { console.log('[copy-ui-path-lite] capture crop img onload');
           var dpr = window.devicePixelRatio || 1;
-          // Compress aggressively: scale down large elements and use JPEG
-          // so the embedded base64 prompt stays much shorter.
-          // User-configurable resolution/compression (0-100%).
-          // Resolution % scales the element dimensions directly.
-          // Compression % increases JPEG compression (higher = more compressed).
+          var crop = function (width, height, mime, quality) {
+            var canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            var ctx = canvas.getContext('2d');
+            if (!ctx) return null;
+            ctx.drawImage(img, rect.left * dpr, rect.top * dpr, rect.width * dpr, rect.height * dpr, 0, 0, width, height);
+            try { return canvas.toDataURL(mime, quality); } catch (e) { return null; }
+          };
+          // Saved file: full element size, lossless PNG. The sliders never
+          // reduce the file; they only control the base64 payload below.
+          var fullW = Math.max(1, Math.round(rect.width * dpr));
+          var fullH = Math.max(1, Math.round(rect.height * dpr));
+          var fileDataUrl = crop(fullW, fullH, 'image/png');
+          console.log('[copy-ui-path-lite] full-quality crop ' + fullW + 'x' + fullH);
+
+          // Base64 line: scaled and compressed so the prompt stays short.
           var resoPct = parseFloat(settings.imageResolutionPct || '50');
           if (!resoPct || resoPct <= 0) resoPct = 1;
           if (resoPct > 100) resoPct = 100;
@@ -614,15 +639,9 @@
           var scale = resoPct / 100;
           var outW = Math.max(1, Math.round(rect.width * dpr * scale));
           var outH = Math.max(1, Math.round(rect.height * dpr * scale));
-          var canvas = document.createElement('canvas');
-          canvas.width = outW;
-          canvas.height = outH;
-          var ctx = canvas.getContext('2d');
-          if (!ctx) { resolve(null); return; }
-          ctx.drawImage(img, rect.left * dpr, rect.top * dpr, rect.width * dpr, rect.height * dpr, 0, 0, outW, outH);
-          try { console.log('[copy-ui-path-lite] screenshot cropped to ' + outW + 'x' + outH); resolve(canvas.toDataURL('image/jpeg', quality)); } catch (e) {
-            try { resolve(canvas.toDataURL('image/png')); } catch (e2) { resolve(null); }
-          }
+          var dataUrl = crop(outW, outH, 'image/jpeg', quality) || crop(outW, outH, 'image/png');
+          console.log('[copy-ui-path-lite] base64 crop ' + outW + 'x' + outH);
+          resolve(dataUrl || fileDataUrl ? { dataUrl: dataUrl, fileDataUrl: fileDataUrl || dataUrl } : null);
         };
         img.onerror = function () { console.error("[copy-ui-path-lite] capture crop img onerror"); resolve(null); };
         img.src = res.dataUrl;
@@ -1535,7 +1554,7 @@
     'includeUsage', 'includeSelector', 'includeDOMPath', 'includeClasses',
     'includeText', 'includeAttributes', 'includePosition', 'includeSection',
     'includeNearby', 'includeHTML', 'includeStyles', 'includeViewport',
-    'includeScreenshot', 'includeImageBase64', 'includeScreenshotCompact'
+    'includeScreenshot', 'includeImageBase64', 'includeImagePath', 'includeScreenshotCompact'
   ];
   var CONTEXT_TOGGLE_DEFAULTS = {
     includeURL: true, includeTitle: false, includeSource: true,
@@ -1543,7 +1562,7 @@
     includeDOMPath: false, includeClasses: true, includeText: true,
     includeAttributes: false, includePosition: false, includeSection: false,
     includeNearby: false, includeHTML: false, includeStyles: false,
-    includeViewport: true, includeScreenshot: true, includeImageBase64: false, includeScreenshotCompact: false
+    includeViewport: true, includeScreenshot: true, includeImageBase64: false, includeImagePath: true, includeScreenshotCompact: false
   };
   CONTEXT_TOGGLE_KEYS.forEach(function (key) {
     if (settings[key] === undefined && CONTEXT_TOGGLE_DEFAULTS[key] !== undefined) {
@@ -2089,15 +2108,18 @@
     // (hidePicker sets host display:none, which would strand badges + dialog.)
     if (closeAfterCopy) hidePicker();
     var shotTarget = currentEl || (collected.length ? collected[0].el : null);
-    captureElementScreenshot(shotTarget).then(function (dataUrl) {
-      var finalText = text;
-      if (dataUrl) finalText += '\n- Image (base64): "' + dataUrl + '"';
-      return copyToClipboard(finalText).then(function () {
-        showToast('Copied ' + collected.length + ' paths (' + sepStyle + ')');
-        if (copyAllBtn) copyAllBtn.textContent = 'Copied!';
-        if (copyBtn) flashBtn(copyBtn, 'Copied!');
-        setTimeout(renderQueue, 1200);
-        if (closeAfterCopy) { dialog.classList.add('closing'); setTimeout(quit, 300); }
+    captureElementScreenshot(shotTarget).then(function (shot) {
+      var dataUrl = shot ? shot.dataUrl : null;
+      var fileDataUrl = shot ? (shot.fileDataUrl || shot.dataUrl) : null;
+      return saveImagePath(fileDataUrl).then(function (imagePath) {
+        var finalText = appendImageLines(text, dataUrl, imagePath);
+        return copyToClipboard(finalText).then(function () {
+          showToast('Copied ' + collected.length + ' paths (' + sepStyle + ')');
+          if (copyAllBtn) copyAllBtn.textContent = 'Copied!';
+          if (copyBtn) flashBtn(copyBtn, 'Copied!');
+          setTimeout(renderQueue, 1200);
+          if (closeAfterCopy) { dialog.classList.add('closing'); setTimeout(quit, 300); }
+        });
       });
     }).catch(function () {
       showToast('Clipboard failed', true);
@@ -2128,24 +2150,31 @@
     if (!stayOpen) hidePicker();
     copyBtn.textContent = 'Copied!';
     copyBtn.classList.add('copied');
-    captureElementScreenshot(currentEl).then(function (dataUrl) {
-      var finalText = copyText;
-      if (dataUrl) finalText += '\n- Image (base64): "' + dataUrl + '"';
-      else if (settings.includeImageBase64) console.error('[copy-ui-path-lite] no screenshot data captured');
-      // Keep base64 payload from making the toast preview unreadable.
-      var previewText = copyText;
-      return copyToClipboard(finalText).then(function () {
-        var preview = previewText.length > 50 ? previewText.slice(0, 47) + '...' : previewText;
-        showToast('Copied ' + formatMode + ': ' + preview + '  ' + (dataUrl ? '(image included)' : (settings.includeImageBase64 ? '(no image captured)' : '')) + '  [' + pct + '%]');
-        if (stayOpen) {
-          setTimeout(function () {
-            updateCopyBtn();
-            copyBtn.classList.remove('copied');
-          }, 1200);
-        } else {
-          dialog.classList.add('closing');
-          setTimeout(quit, 300);
+    captureElementScreenshot(currentEl).then(function (shot) {
+      var dataUrl = shot ? shot.dataUrl : null;
+      var fileDataUrl = shot ? (shot.fileDataUrl || shot.dataUrl) : null;
+      return saveImagePath(fileDataUrl).then(function (imagePath) {
+        var finalText = appendImageLines(copyText, dataUrl, imagePath);
+        if (!dataUrl && !imagePath && (settings.includeImagePath || settings.includeImageBase64)) {
+          console.error('[copy-ui-path-lite] no screenshot data captured');
         }
+        // Keep base64 payload from making the toast preview unreadable.
+        var previewText = copyText;
+        return copyToClipboard(finalText).then(function () {
+          var preview = previewText.length > 50 ? previewText.slice(0, 47) + '...' : previewText;
+          var wantedImage = settings.includeImagePath || settings.includeImageBase64;
+          var imageInfo = (imagePath || dataUrl) ? '(image included)' : (wantedImage ? '(no image captured)' : '');
+          showToast('Copied ' + formatMode + ': ' + preview + '  ' + imageInfo + '  [' + pct + '%]');
+          if (stayOpen) {
+            setTimeout(function () {
+              updateCopyBtn();
+              copyBtn.classList.remove('copied');
+            }, 1200);
+          } else {
+            dialog.classList.add('closing');
+            setTimeout(quit, 300);
+          }
+        });
       });
     }).catch(function () {
       console.error('[copy-ui-path-lite] clipboard write FAILED');
@@ -2376,7 +2405,7 @@
   };
   window.__ctp_multi = {
     debugCopy: function () { if (currentEl) { doCopy(true); return 'called'; } return 'no currentEl'; },
-    capture: function (el) { return captureElementScreenshot(el ? el : currentEl); },
+    capture: function (el) { return captureElementScreenshot(el ? el : currentEl).then(function (shot) { return shot ? shot.dataUrl : null; }); },
     get: function () { return collected.map(function (it) { return it.el; }); },
     current: function () { return currentEl; },
     mode: function () { return multiMode; },
