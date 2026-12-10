@@ -163,6 +163,9 @@
   }
 
   function savePathFromElement(el) {
+    // Order is [leaf .. top] so stepBack (index+1) walks to the parent and
+    // stepNext (index-1) walks back to the child. updateNavButtons relies on
+    // this order (Back disabled at top, Next disabled at leaf).
     var path = [];
     var cur = el;
     var depth = 0;
@@ -173,13 +176,13 @@
       if (!parent) {
         var root = cur.getRootNode ? cur.getRootNode() : null;
         if (root instanceof ShadowRoot && root.host && cur !== root.host) {
-          path.unshift(cur);
+          path.push(cur);
           cur = root.host;
           depth += 2;
           continue;
         }
       }
-      path.unshift(cur);
+      path.push(cur);
       cur = cur.parentElement;
       depth++;
     }
@@ -192,28 +195,50 @@
     updateNavButtons();
   }
 
+  function navAnchor() {
+    if (navEl && document.contains(navEl)) return navEl;
+    return null;
+  }
+  function snapToAnchor() {
+    var a = navAnchor();
+    if (a && a !== currentEl) {
+      if (selChain && selChain.indexOf(a) >= 0) {
+        savedPath = selChain.filter(function (n) { return n === a || document.contains(n); });
+        pathIndex = savedPath.indexOf(a);
+      }
+      updateUI(a);
+      updateNavButtons();
+    }
+  }
+
   function stepBack() {
-    if (!currentEl || savedPath.length === 0) return;
+    snapToAnchor();
+    if (!currentEl || savedPath.length === 0) return false;
     var idx = savedPath.indexOf(currentEl);
-    if (idx < 0 || idx >= savedPath.length - 1) return;
+    if (idx < 0 || idx >= savedPath.length - 1) return false;
     var parentEl = savedPath[idx + 1];
-    if (!parentEl) return;
+    if (!parentEl) return false;
     isNavigating = true;
     updateUI(parentEl);
     updateNavButtons();
     isNavigating = false;
+    navEl = currentEl;
+    return true;
   }
 
   function stepNext() {
-    if (!currentEl || savedPath.length === 0) return;
+    snapToAnchor();
+    if (!currentEl || savedPath.length === 0) return false;
     var idx = savedPath.indexOf(currentEl);
-    if (idx <= 0) return;
+    if (idx <= 0) return false;
     var childEl = savedPath[idx - 1];
-    if (!childEl) return;
+    if (!childEl) return false;
     isNavigating = true;
     updateUI(childEl);
     updateNavButtons();
     isNavigating = false;
+    navEl = currentEl;
+    return true;
   }
 
   function navigateToPathElement() {
@@ -832,7 +857,28 @@
       '};',
       'window.addEventListener("ctp:get-context", function(e) {',
       '  var d = (e && e.detail) || {};',
-      '  var r = (window.__ctpCollectContext && d.el) ? window.__ctpCollectContext(d.el) : null;',
+      '  var el = null;',
+      '  try {',
+      '    if (d.v !== 2) { el = null; }',
+      '    else if (typeof d.x === "number" && typeof d.y === "number" && isFinite(d.x) && isFinite(d.y)) {',
+      '      var stack = (document.elementsFromPoint) ? document.elementsFromPoint(d.x, d.y) : [document.elementFromPoint(d.x, d.y)];',
+      '      for (var i = 0; i < stack.length; i++) {',
+      '        var n = stack[i];',
+      '        if (!n || !n.tagName) continue;',
+      '        if (n.id === "ctp-picker-root" || n.id === "ctp-lite-toast") continue;',
+      '        if (n.classList && n.classList.contains("ctp-badge")) continue;',
+      '        if (n.closest && n.closest(".ctp-badge")) continue;',
+      '        if (d.tag && String(n.tagName).toLowerCase() !== String(d.tag).toLowerCase()) continue;',
+      '        if (d.tid) {',
+      '          var nt = null;',
+      '          try { nt = (d.tidAttr && n.getAttribute) ? n.getAttribute(d.tidAttr) : null; } catch (aErr) { nt = null; }',
+      '          if (nt !== d.tid && n.id !== d.tid) continue;',
+      '        }',
+      '        el = n; break;',
+      '      }',
+      '    }',
+      '  } catch (err) { el = null; }',
+      '  var r = (window.__ctpCollectContext && el) ? window.__ctpCollectContext(el) : null;',
       '  window.dispatchEvent(new CustomEvent("ctp:context-result", { detail: { id: d.id, result: r } }));',
       '});'
     ].join('\n');
@@ -841,7 +887,7 @@
   }
   injectMainBridge();
 
-  function requestMainContext(el) {
+  function requestMainContext(el, px, py) {
     return new Promise(function (resolve) {
       var id = 'ctp_' + Math.random().toString(36).slice(2);
       function handler(e) {
@@ -851,7 +897,25 @@
         resolve(d.result || null);
       }
       window.addEventListener('ctp:context-result', handler);
-      try { window.dispatchEvent(new CustomEvent('ctp:get-context', { detail: { id: id, el: el } })); }
+      try {
+        var x, y;
+        if (typeof px === 'number' && typeof py === 'number' && isFinite(px) && isFinite(py)) {
+          x = px; y = py;
+        } else {
+          var rect = null;
+          try { rect = el.getBoundingClientRect(); } catch (rectErr) { resolve(null); return; }
+          if (!rect || !isFinite(rect.left) || !isFinite(rect.top) || !isFinite(rect.width) || !isFinite(rect.height) || rect.width <= 0 || rect.height <= 0) { resolve(null); return; }
+          x = rect.left + rect.width / 2; y = rect.top + rect.height / 2;
+        }
+        var tag = (el && el.tagName) ? el.tagName : null;
+        var tid = null, tidAttr = null;
+        try {
+          var t = getTestId(el);
+          if (t && t.value) { tid = String(t.value); tidAttr = t.name; }
+          else if (el && el.id) { tid = String(el.id); tidAttr = null; }
+        } catch (tidErr) { tid = null; tidAttr = null; }
+        window.dispatchEvent(new CustomEvent('ctp:get-context', { detail: { id: id, v: 2, x: x, y: y, tag: tag, tid: tid, tidAttr: tidAttr } }));
+      }
       catch (err) { resolve(null); }
       setTimeout(function () { window.removeEventListener('ctp:context-result', handler); resolve(null); }, 200);
     });
@@ -1055,11 +1119,11 @@
     setTimeout(function () { var c = contextCache.get(el); if (c && !(c.source && c.source.file)) runSourceSearch(el); }, 1500);
   }
 
-  async function collectSource(el) {
+  async function collectSource(el, px, py) {
     var c = ensureContext(el);
     // Layer 1 main bridge
     var info = null;
-    try { info = await requestMainContext(el); } catch (e) { info = null; }
+    try { info = await requestMainContext(el, px, py); } catch (e) { info = null; }
     if (info) {
       if (!c.source) c.source = { framework: null, file: null, line: null, componentChain: null, usage: null };
       if (info.framework) c.source.framework = info.framework;
@@ -1421,8 +1485,8 @@
   // ── Toolbar toggles ─────────────────────────────────────────────
   // A checked box shows the control; unchecking removes it from the bar.
   var TOOLBAR_TARGETS = {
-    'opt-child': '#stepBackBtn',
-    'opt-parent': '#stepNextBtn',
+    'opt-child': '#stepNextBtn',
+    'opt-parent': '#stepBackBtn',
     'opt-move': '#moveBtn',
     'opt-settings': '#configBtn',
     'opt-info': '#el-info'
@@ -1587,6 +1651,19 @@
   var savedPath = [];
   var pathIndex = -1;
   var isNavigating = false;
+  // Anchor for parent/child navigation: the last explicitly selected element
+  // (freeze or queue add) plus wherever steps have moved since. Hover changes
+  // currentEl for display, but steps snap back to navEl first so Up/Down work
+  // from the selected point even after the mouse moved elsewhere.
+  var navEl = null;
+  // Full leaf-to-root chain of the selection. Snap restores it so the way
+  // back down stays intact; rebuilding from the anchor alone would drop the
+  // descendants below the anchor and strand Down/Right mid-chain.
+  var selChain = null;
+  function setSelection(el) {
+    navEl = el;
+    selChain = el ? savePathFromElement(el) : null;
+  }
   var dragging = false;
   var dragOffsetX = 0;
   var dragOffsetY = 0;
@@ -1671,16 +1748,26 @@
     updateCopyBtn();
   }
 
-  function updateUI(el) {
+  function updateUI(el, px, py) {
     if (!el || el === currentEl) return;
     currentEl = el;
+    // Keep parent/child navigation alive for hover and tap selections, not only
+    // right-click freezes (touch has no right-click). Rebuild the chain only
+    // when the new element is not already on it, so stepping stays stable.
+    if (!isNavigating) {
+      if (!savedPath || savedPath.indexOf(el) < 0) savePath(el);
+      else updateNavButtons();
+    }
     // Kick off layered source resolution (framework -> build plugin -> search)
-    // and re-prove after source maps arrive late.
+    // and re-prove after source maps arrive late. Late re-probes reuse the
+    // original pointer when present so tid-less elements do not mis-resolve
+    // via center; without a pointer they fall back to center.
     try {
       ensureContext(el);
-      collectSource(el);
-      setTimeout(function () { if (contextCache.has(el)) collectSource(el); }, 500);
-      setTimeout(function () { if (contextCache.has(el)) collectSource(el); }, 1500);
+      collectSource(el, px, py);
+      var sx = px, sy = py;
+      setTimeout(function () { if (contextCache.has(el)) collectSource(el, sx, sy); }, 500);
+      setTimeout(function () { if (contextCache.has(el)) collectSource(el, sx, sy); }, 1500);
     } catch (e) {}
     var rect = el.getBoundingClientRect();
     var vw = window.innerWidth;
@@ -2029,6 +2116,7 @@
       showToast('Hover an element first', true);
       return;
     }
+    setSelection(el);
     for (var i = 0; i < collected.length; i++) {
       if (collected[i].el === el) {
         showToast('Already added #' + collected[i].n, true);
@@ -2052,6 +2140,7 @@
         break;
       }
     }
+    if (navEl === el) setSelection(collected.length ? collected[collected.length - 1].el : null);
     renumberBadges();
     renderQueue();
   }
@@ -2059,6 +2148,8 @@
   function clearQueue() {
     for (var i = 0; i < collected.length; i++) removeBadge(collected[i]);
     collected = [];
+    navEl = null;
+    selChain = null;
     renderQueue();
     showToast('Queue cleared');
   }
@@ -2214,6 +2305,8 @@
     savedPath = [];
     pathIndex = -1;
     isNavigating = false;
+    navEl = null;
+    selChain = null;
     for (var qi = 0; qi < collected.length; qi++) removeBadge(collected[qi]);
     collected = [];
     overlay.removeEventListener('mousemove', onMouseMove);
@@ -2245,7 +2338,7 @@
       rafPending = false;
       var el = elFromPoint(lastX, lastY);
       if (el) {
-        updateUI(el);
+        updateUI(el, lastX, lastY);
       }
     });
   }
@@ -2264,8 +2357,9 @@
     if (frozen) { unfreeze(); return; }
     var el = elFromPoint(e.clientX, e.clientY);
     if (el) {
-      updateUI(el);
+      updateUI(el, e.clientX, e.clientY);
       if (!settings.instantCopy) { addItem(el); return; }
+      setSelection(el);
       doCopy(e.ctrlKey);
     }
   }
@@ -2281,16 +2375,22 @@
     var el = elFromPoint(e.clientX, e.clientY);
     if (el) {
       savePath(el);
-      updateUI(el);
+      updateUI(el, e.clientX, e.clientY);
+      setSelection(el);
     }
   }
 
   function onKeyDown(e) {
-    if (e.key === 'Escape') quit();
-    if (frozen) {
-      if (e.key === 'ArrowLeft') stepBack();
-      if (e.key === 'ArrowRight') stepNext();
-    }
+    if (e.key === 'Escape') { quit(); return; }
+    var k = e.key;
+    if (k !== 'ArrowLeft' && k !== 'ArrowRight' && k !== 'ArrowUp' && k !== 'ArrowDown') return;
+    if (!frozen && !currentEl) return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    var moved = false;
+    if (k === 'ArrowLeft' || k === 'ArrowUp') moved = stepBack();
+    else moved = stepNext();
+    if (moved) e.preventDefault();
   }
 
   function onDragStart(e) {

@@ -167,6 +167,9 @@
   }
 
   function savePathFromElement(el) {
+    // Order is [leaf .. top] so stepBack (index+1) walks to the parent and
+    // stepNext (index-1) walks back to the child. updateNavButtons relies on
+    // this order (Back disabled at top, Next disabled at leaf).
     var path = [];
     var cur = el;
     var depth = 0;
@@ -177,13 +180,13 @@
       if (!parent) {
         var root = cur.getRootNode ? cur.getRootNode() : null;
         if (root instanceof ShadowRoot && root.host && cur !== root.host) {
-          path.unshift(cur);
+          path.push(cur);
           cur = root.host;
           depth += 2;
           continue;
         }
       }
-      path.unshift(cur);
+      path.push(cur);
       cur = cur.parentElement;
       depth++;
     }
@@ -196,28 +199,50 @@
     updateNavButtons();
   }
 
+  function navAnchor() {
+    if (navEl && document.contains(navEl)) return navEl;
+    return null;
+  }
+  function snapToAnchor() {
+    var a = navAnchor();
+    if (a && a !== currentEl) {
+      if (selChain && selChain.indexOf(a) >= 0) {
+        savedPath = selChain.filter(function (n) { return n === a || document.contains(n); });
+        pathIndex = savedPath.indexOf(a);
+      }
+      updateUI(a);
+      updateNavButtons();
+    }
+  }
+
   function stepBack() {
-    if (!currentEl || savedPath.length === 0) return;
+    snapToAnchor();
+    if (!currentEl || savedPath.length === 0) return false;
     var idx = savedPath.indexOf(currentEl);
-    if (idx < 0 || idx >= savedPath.length - 1) return;
+    if (idx < 0 || idx >= savedPath.length - 1) return false;
     var parentEl = savedPath[idx + 1];
-    if (!parentEl) return;
+    if (!parentEl) return false;
     isNavigating = true;
     updateUI(parentEl);
     updateNavButtons();
     isNavigating = false;
+    navEl = currentEl;
+    return true;
   }
 
   function stepNext() {
-    if (!currentEl || savedPath.length === 0) return;
+    snapToAnchor();
+    if (!currentEl || savedPath.length === 0) return false;
     var idx = savedPath.indexOf(currentEl);
-    if (idx <= 0) return;
+    if (idx <= 0) return false;
     var childEl = savedPath[idx - 1];
-    if (!childEl) return;
+    if (!childEl) return false;
     isNavigating = true;
     updateUI(childEl);
     updateNavButtons();
     isNavigating = false;
+    navEl = currentEl;
+    return true;
   }
 
   function navigateToPathElement() {
@@ -706,7 +731,7 @@
   // ── UI markup ──────────────────────────────────────────────────────
   // Generated from templates/picker_ui.j2 + themes/<name>.json.
   // Edit the template/theme and run `make ui` — never edit this line by hand.
-  tpl.innerHTML = /*__CTP_UI__*/"<style>\n  /* Design tokens. Declared on real shadow-tree elements \u2014 `:root` matches\n     nothing inside a shadow root, so it must not be used here. */\n  #dialog, #overlay {\n    --bg: #87ceeb; --ink: #0f172a; --panel: #ffffff;\n    --line: #5aa9d6; --soft: #d7e0ea; --accent: #0f172a;\n    --radius: 12px; --shadow: 0 8px 24px rgba(15,23,42,.18);\n    --row-bg: #f8fafc; --row-border: #d7e0ea;\n    --ghost-bg: #f8fafc; --ghost-border: #d7e0ea; --ghost-ink: #334155;\n    --input-bg: #f8fafc; --input-border: #d7e0ea;\n    --badge-bg: #0f172a; --badge-ink: #ffffff;\n    --muted: #64748b; --faint: #94a3b8; --code: #0f172a;\n    --ok: #16a34a; --err: #b42318;\n    --mono: ui-monospace,Menlo,monospace;\n  }\n  * { box-sizing: border-box; }\n\n  /* Runtime dark theme override (toggled via settings). */\n  #dialog.dark, #overlay.dark {\n    --bg: #1e293b; --ink: #e2e8f0; --panel: #0f172a;\n    --line: #334155; --soft: #334155; --accent: #22c55e;\n    --radius: 12px; --shadow: 0 4px 24px rgba(0,0,0,.25), 0 1px 4px rgba(0,0,0,.1);\n    --row-bg: #0f172a; --row-border: #243049;\n    --ghost-bg: #0f172a; --ghost-border: #334155; --ghost-ink: #e2e8f0;\n    --input-bg: #0f172a; --input-border: #334155;\n    --badge-bg: #FFD700; --badge-ink: #1E3A5F;\n    --muted: #94a3b8; --faint: #64748b; --code: #a7f3d0;\n    --ok: #22c55e; --err: #f87171;\n  }\n  #dialog.dark .box button.active { color: #ffffff; }\n  #dialog.dark .settings .save { color: #ffffff; }\n\n  #overlay { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; cursor: crosshair; pointer-events: auto; fill: rgba(15,23,42,0.35); }\n  #ocean { fill: rgba(0, 0, 0, .12); }\n  #island { fill: rgba(15,23,42,0.12); stroke: #0f172a; stroke-width: 2; }\n  #overlay.frozen { cursor: default; }\n\n  /* \u2500\u2500 toolbox shell \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  #dialog {\n    position: fixed; bottom: 20px; right: 20px; width: 360px; max-width: calc(100vw - 40px);\n    font-family: system-ui,-apple-system,Segoe UI,sans-serif; font-size: 13px; line-height: 1.3; color: var(--ink);\n    pointer-events: auto; z-index: 2147483647;\n  }\n  #dialog.closing { animation: ctp-fadeOut .25s ease forwards; }\n  #dialog.frozen .box { border-color: var(--ok); }\n  @keyframes ctp-fadeOut { from { opacity: 1 } to { opacity: 0; transform: translateY(-8px) } }\n\n  /* \u2500\u2500 toolbar \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  .box { width: 100%; height: 52px; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); cursor: move; user-select: none; }\n  .tool.open .box { border-radius: var(--radius) var(--radius) 0 0; border-bottom: 0; }\n  .box button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .55); color: var(--ink); cursor: pointer; flex: none; font: inherit; }\n  .box button:hover { background: rgba(255, 255, 255, .85); }\n  .box button.active { background: var(--accent); color: #ffffff; }\n  .box button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }\n  .box .copy { flex: 1; display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--accent); color: #ffffff; font-weight: 700; font-size: 12px; cursor: pointer; }\n  .box .copy:hover { background: #1e293b; }\n  #addBtn { font-size: 18px; font-weight: 700; line-height: 1; }\n  .box button:disabled { opacity: .4; cursor: not-allowed; }\n  .box button:disabled:hover { background: rgba(255, 255, 255, .55); }\n\n  /* \u2500\u2500 settings \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  /* The panel floats above the bar. A fixed auto-height box keeps its top edge\n     when it grows, so the settings section must be out of flow \u2014 otherwise the\n     panel opens off the bottom of the viewport. */\n  .settings { position: absolute; bottom: 100%; left: 0; right: 0; width: 100%; height: 400px; max-height: calc(100vh - 96px); display: flex; flex-direction: column; overflow: hidden; margin: 0; background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; box-shadow: var(--shadow); padding: 14px 16px; text-align: left; font-family: system-ui,-apple-system,Segoe UI,sans-serif; }\n  .tool.open .box { border-radius: 0 0 var(--radius) var(--radius); }\n  .settings[hidden] { display: none; }\n  .settings h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; letter-spacing: -.01em; display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; }\n  .save-state { font-size: 10px; font-weight: 400; color: var(--ok); }\n  .settings .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 12px; border-bottom: 1px solid var(--soft); padding-bottom: 8px; flex: 0 0 auto; }\n  .settings .tab { display: inline-flex; align-items: center; justify-content: center; width: auto; height: 26px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }\n  .settings .tab:hover { color: var(--ghost-ink); background: var(--ghost-bg); }\n  .settings .tab.active { color: var(--ink); background: var(--ghost-bg); border-color: var(--soft); font-weight: 600; }\n  .panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 2px; }\n  .panel[hidden] { display: none; }\n\n  /* \u2500\u2500 style panel \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }\n  .settings .chip { display: inline-flex; align-items: center; justify-content: center; width: auto; height: 26px; padding: 0 10px; border: 1px solid var(--ghost-border); border-radius: 6px; background: var(--ghost-bg); color: var(--ghost-ink); font: inherit; font-size: 11.5px; white-space: nowrap; cursor: pointer; }\n  .settings .chip:hover { background: var(--row-bg); border-color: var(--ghost-border); }\n  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; max-height: 150px; overflow: auto; margin-bottom: 12px; padding-right: 2px; font-size: 12px; color: var(--ghost-ink); }\n  .checks label { display: flex; align-items: center; gap: 7px; cursor: pointer; }\n  .checks input { width: 13px; height: 13px; margin: 0; accent-color: var(--accent); }\n  .custom-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }\n  .settings textarea { width: 100%; min-height: 44px; padding: 6px 8px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--input-bg); color: var(--ink); font-family: var(--mono); font-size: 11px; resize: vertical; }\n  .settings textarea:focus { outline: none; border-color: var(--faint); }\n\n  /* \u2500\u2500 path / output / toolbar panels \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--ghost-ink); }\n  .row select { width: 150px; height: 28px; padding: 0 8px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--input-bg); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }\n  .row label { display: flex; align-items: center; gap: 7px; cursor: pointer; }\n  .row input[type=\"checkbox\"] { width: 13px; height: 13px; margin: 0; accent-color: var(--accent); }\n\n  .settings .btn { display: inline-flex; align-items: center; justify-content: center; width: auto; height: 28px; padding: 0 12px; border: 1px solid var(--ghost-border); border-radius: 6px; background: var(--ghost-bg); color: var(--ghost-ink); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }\n  .settings .btn:hover { background: var(--row-bg); }\n  .settings .btn.save { background: var(--accent); color: #ffffff; border-color: var(--accent); font-weight: 700; }\n  .settings .btn.save:hover { background: #1e293b; }\n  .settings .btn:disabled { opacity: .45; cursor: not-allowed; }\n  .settings .btn.full { width: 100%; margin-top: 10px; }\n  .side-div { border-top: 1px solid var(--soft); margin: 6px 0; }\n\n  /* \u2500\u2500 path preview panel \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  .settings .path-text { flex: 1; min-width: 0; min-height: 28px; display: flex; align-items: center; padding: 4px 8px; border: 1px solid var(--soft); border-radius: 6px; background: var(--ghost-bg); color: var(--code); font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n  #path-display { white-space: pre-wrap; overflow: auto; max-height: 96px; align-items: flex-start; line-height: 1.45; }\n  .settings .preview-list { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow: auto; margin: 8px 0 10px; padding-right: 2px; }\n  .settings .preview-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px; border: 1px solid var(--row-border); border-radius: 8px; background: var(--row-bg); }\n  .settings .preview-row:hover { border-color: var(--accent); }\n  .settings .preview-row .n { width: 20px; height: 20px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--badge-bg); color: var(--badge-ink); font-size: 11px; font-weight: 700; margin-top: 3px; }\n  .settings .preview-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }\n  .settings .row-actions { display: flex; gap: 6px; }\n  .settings .row-actions button { display: inline-flex; align-items: center; justify-content: center; width: auto; height: 22px; padding: 0 9px; border: 1px solid var(--ghost-border); border-radius: 6px; background: var(--ghost-bg); color: var(--ghost-ink); font: inherit; font-size: 10.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }\n  .settings .row-actions button:hover { border-color: var(--accent); color: var(--ink); }\n  .settings .row-actions button.ok { background: var(--ok); border-color: var(--ok); color: #ffffff; }\n  /* The row's own \u00d7 \u2014 narrower than the text buttons beside it, and destructive. */\n  .settings .row-actions .rm-one { width: 26px; padding: 0; font-size: 13px; line-height: 1; }\n  .settings .row-actions .rm-one:hover { border-color: var(--err); color: var(--err); background: var(--row-bg); }\n  .settings .preview-row.expanded .path-text { white-space: normal; word-break: break-all; overflow: visible; }\n  .settings .preview-notes { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }\n  .settings .preview-notes:empty { display: none; }\n  .settings .note { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font-size: 10px; color: #78350f; background: #fffbeb; border: 1px solid #fde68a; border-radius: 999px; padding: 1px 4px 1px 7px; }\n  .settings .note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n  .settings .note button { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #b45309; font-size: 11px; line-height: 1; cursor: pointer; }\n  .settings .note button:hover { background: #fde68a; }\n  .settings .note-editor { display: flex; gap: 4px; align-items: center; }\n  .settings .note-input { flex: 1; min-width: 0; height: 24px; padding: 0 7px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; font-size: 11px; }\n  .settings .note-input:focus { outline: none; border-color: var(--accent); }\n  .settings .note-save { flex: none; display: inline-flex; align-items: center; justify-content: center; width: auto; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--accent); color: #ffffff; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }\n  .settings .preview-meta { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }\n  .settings .meta { font-size: 10px; color: var(--muted); background: var(--row-bg); border: 1px solid var(--soft); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }\n  .settings .preview-actions { display: none; align-items: center; justify-content: space-between; gap: 8px; }\n  .settings .preview-actions.open { display: flex; }\n  .settings .preview-actions .group { display: flex; gap: 8px; }\n</style>\n<svg id=\"overlay\" xmlns=\"http://www.w3.org/2000/svg\"><path id=\"ocean\" fill-rule=\"evenodd\" d=\"\"/><path id=\"island\" d=\"\"/></svg>\n<div id=\"dialog\" class=\"tool\">\n  <div class=\"box\" id=\"dialog-header\">\n    <button id=\"stepBackBtn\" title=\"To child\" aria-label=\"To child\"><svg viewBox=\"0 0 24 24\"><path d=\"M15 6l-6 6 6 6\"/></svg></button>\n    <button id=\"stepNextBtn\" title=\"To parent\" aria-label=\"To parent\"><svg viewBox=\"0 0 24 24\"><path d=\"M9 6l6 6-6 6\"/></svg></button>\n    <button id=\"configBtn\" title=\"Settings\" aria-label=\"Settings\" aria-expanded=\"false\" aria-controls=\"settingsPanel\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z\"/><path d=\"M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z\"/></svg></button>\n    <button id=\"addBtn\" title=\"Add to picked paths\" aria-label=\"Add to picked paths\">+</button>\n    <button class=\"copy\" id=\"copyBtn\" title=\"Copy path\" aria-label=\"Copy path\">Copy path</button>\n    <button id=\"moveBtn\" title=\"Drag to move\" aria-label=\"Drag to move\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3\"/></svg></button>\n    <button class=\"close\" id=\"quitBtn\" title=\"Quit\" aria-label=\"Quit\"><svg viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg></button>\n  </div>\n\n  <section class=\"settings\" id=\"settingsPanel\" hidden>\n    <h2>Settings <span class=\"save-state\" id=\"saveState\">Saved</span></h2>\n    <div class=\"tabs\">\n      <button class=\"tab\" data-tab=\"style\">Style</button>\n      <button class=\"tab\" data-tab=\"config\">Config</button>\n      <button class=\"tab\" data-tab=\"preview\">Path Preview</button>\n    </div>\n\n    <div class=\"panel\" data-panel=\"style\" hidden>\n      <div class=\"presets\">\n        <button class=\"chip preset-btn\" data-preset=\"color\">color only</button>\n        <button class=\"chip preset-btn\" data-preset=\"essentials\">essentials</button>\n        <button class=\"chip preset-btn\" data-preset=\"typography\">typography</button>\n        <button class=\"chip preset-btn\" data-preset=\"box\">box</button>\n        <button class=\"chip preset-btn\" data-preset=\"all\">all</button>\n        <button class=\"chip preset-btn\" data-preset=\"clear\">clear</button>\n      </div>\n      <div class=\"checks\" id=\"config-checks\"></div>\n      <div class=\"custom-label\">Custom (comma-separated):</div>\n      <textarea id=\"config-custom\" rows=\"2\" placeholder=\"e.g. color, background-color, font-size\"></textarea>\n    </div>\n\n    <div class=\"panel\" data-panel=\"config\" hidden>\n      <div class=\"row\"><span>Default format</span><select id=\"format-select\"><option value=\"context\">Context</option><option value=\"classic-context\">Classic Context</option><option value=\"xpath\">XPath</option><option value=\"css\">CSS</option><option value=\"pw\">Playwright</option></select></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><span>Separator</span><select id=\"sep-select\"><option value=\"newline\">newline</option><option value=\"numbered\">numbered</option><option value=\"comma\">comma</option><option value=\"json\">JSON</option><option value=\"custom\">custom</option></select></div>\n      <div class=\"row\"><span>Custom separator</span><input id=\"sep-custom\" type=\"text\" placeholder=\"e.g. \\\\n\\\\n or ---\" style=\"width:150px;height:28px;\"></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"closeAfterCopy\"> close after copy</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-instantCopy\"> instant copy on click</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-showPathOnCopyHover\" checked> show path on hovering on copy button</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-darkTheme\"> dark theme</label></div>\n      <div class=\"row\"><span>Highlight border color</span><input id=\"highlight-border-color\" type=\"text\" placeholder=\"#4A90D9\" style=\"width:150px;height:28px;\"></div>\n      <div class=\"row\"><span>Max depth</span><input id=\"max-depth\" type=\"number\" min=\"1\" max=\"200\" style=\"width:80px;height:28px;\"></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-child\" checked> to child</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-parent\" checked> to parent</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-move\" checked> show move button</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-settings\" checked> show settings</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-info\" checked> show element info</label></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-corner-tl\"> show tl in hover</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-corner-tr\"> show tr in hover</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-corner-bl\"> show bl in hover</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-corner-br\"> show br in hover</label></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><span style=\"font-weight:600\">Context</span></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeURL\" checked disabled> Page URL (always on, cannot disable)</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeSource\" checked> Source file path</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeComponentChain\" checked> Component chain</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeUsage\"> Rendered inside</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeViewport\" checked> Viewport size</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeTitle\"> Page title</label></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><span style=\"font-weight:600\">Element</span></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeSelector\" checked> CSS selector</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeDOMPath\"> DOM path</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeClasses\" checked> Classes</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeText\" checked> Text content</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeAttributes\"> Attributes</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includePosition\"> Position and size</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeSection\"> Section heading</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeNearby\"> Nearby text</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeHTML\"> HTML snippet</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeStyles\"> Computed styles</label></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><span style=\"font-weight:600\">Screenshot</span></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeScreenshot\" checked> Capture with new annotation</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeImageBase64\"> Image base64</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeImagePath\" checked> Image path (/tmp/copy-ui-path-lite)</label></div>\n      <div class=\"row\"><span>Image resolution (%)</span><input type=\"range\" id=\"imgreso-range\" min=\"0\" max=\"100\" step=\"1\" value=\"50\" style=\"width:120px\"><span id=\"imgreso-val\" style=\"width:38px;text-align:right\">50%</span></div>\n      <div class=\"row\"><span>Image compression (%)</span><input type=\"range\" id=\"imgcomp-range\" min=\"0\" max=\"100\" step=\"1\" value=\"40\" style=\"width:120px\"><span id=\"imgcomp-val\" style=\"width:38px;text-align:right\">40%</span></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeScreenshotCompact\"> Include in compact output</label></div>\n    </div>\n\n    <div class=\"panel\" data-panel=\"preview\" hidden>\n      <span class=\"path-text\" id=\"path-display\">Hover over an element\u2026</span>\n      <div class=\"preview-meta\"><span class=\"meta\" id=\"el-info\"></span></div>\n      <div class=\"preview-list\" id=\"queue-list\"></div>\n      <div class=\"preview-actions\" id=\"multi-actions\">\n        <span class=\"meta\" id=\"queue-count\">0 paths</span>\n        <div class=\"group\">\n          <button class=\"btn\" id=\"clearBtn\">Clear</button>\n          <button class=\"btn save\" id=\"copyAllBtn\" disabled>Copy All</button>\n        </div>\n      </div>\n      <button class=\"btn full\" id=\"copyIdBtn\" disabled>Copy Selected id</button>\n    </div>\n  </section>\n</div>";
+  tpl.innerHTML = /*__CTP_UI__*/"<style>\n  /* Design tokens. Declared on real shadow-tree elements \u2014 `:root` matches\n     nothing inside a shadow root, so it must not be used here. */\n  #dialog, #overlay {\n    --bg: #87ceeb; --ink: #0f172a; --panel: #ffffff;\n    --line: #5aa9d6; --soft: #d7e0ea; --accent: #0f172a;\n    --radius: 12px; --shadow: 0 8px 24px rgba(15,23,42,.18);\n    --row-bg: #f8fafc; --row-border: #d7e0ea;\n    --ghost-bg: #f8fafc; --ghost-border: #d7e0ea; --ghost-ink: #334155;\n    --input-bg: #f8fafc; --input-border: #d7e0ea;\n    --badge-bg: #0f172a; --badge-ink: #ffffff;\n    --muted: #64748b; --faint: #94a3b8; --code: #0f172a;\n    --ok: #16a34a; --err: #b42318;\n    --mono: ui-monospace,Menlo,monospace;\n  }\n  * { box-sizing: border-box; }\n\n  /* Runtime dark theme override (toggled via settings). */\n  #dialog.dark, #overlay.dark {\n    --bg: #1e293b; --ink: #e2e8f0; --panel: #0f172a;\n    --line: #334155; --soft: #334155; --accent: #22c55e;\n    --radius: 12px; --shadow: 0 4px 24px rgba(0,0,0,.25), 0 1px 4px rgba(0,0,0,.1);\n    --row-bg: #0f172a; --row-border: #243049;\n    --ghost-bg: #0f172a; --ghost-border: #334155; --ghost-ink: #e2e8f0;\n    --input-bg: #0f172a; --input-border: #334155;\n    --badge-bg: #FFD700; --badge-ink: #1E3A5F;\n    --muted: #94a3b8; --faint: #64748b; --code: #a7f3d0;\n    --ok: #22c55e; --err: #f87171;\n  }\n  #dialog.dark .box button.active { color: #ffffff; }\n  #dialog.dark .settings .save { color: #ffffff; }\n\n  #overlay { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; cursor: crosshair; pointer-events: auto; fill: rgba(15,23,42,0.35); }\n  #ocean { fill: rgba(0, 0, 0, .12); }\n  #island { fill: rgba(15,23,42,0.12); stroke: #0f172a; stroke-width: 2; }\n  #overlay.frozen { cursor: default; }\n\n  /* \u2500\u2500 toolbox shell \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  #dialog {\n    position: fixed; bottom: 20px; right: 20px; width: 360px; max-width: calc(100vw - 40px);\n    font-family: system-ui,-apple-system,Segoe UI,sans-serif; font-size: 13px; line-height: 1.3; color: var(--ink);\n    pointer-events: auto; z-index: 2147483647;\n  }\n  #dialog.closing { animation: ctp-fadeOut .25s ease forwards; }\n  #dialog.frozen .box { border-color: var(--ok); }\n  @keyframes ctp-fadeOut { from { opacity: 1 } to { opacity: 0; transform: translateY(-8px) } }\n\n  /* \u2500\u2500 toolbar \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  .box { width: 100%; height: 52px; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); cursor: move; user-select: none; }\n  .tool.open .box { border-radius: var(--radius) var(--radius) 0 0; border-bottom: 0; }\n  .box button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .55); color: var(--ink); cursor: pointer; flex: none; font: inherit; }\n  .box button:hover { background: rgba(255, 255, 255, .85); }\n  .box button.active { background: var(--accent); color: #ffffff; }\n  .box button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }\n  .box .copy { flex: 1; display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--accent); color: #ffffff; font-weight: 700; font-size: 12px; cursor: pointer; }\n  .box .copy:hover { background: #1e293b; }\n  #addBtn { font-size: 18px; font-weight: 700; line-height: 1; }\n  .box button:disabled { opacity: .4; cursor: not-allowed; }\n  .box button:disabled:hover { background: rgba(255, 255, 255, .55); }\n\n  /* \u2500\u2500 settings \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  /* The panel floats above the bar. A fixed auto-height box keeps its top edge\n     when it grows, so the settings section must be out of flow \u2014 otherwise the\n     panel opens off the bottom of the viewport. */\n  .settings { position: absolute; bottom: 100%; left: 0; right: 0; width: 100%; height: 400px; max-height: calc(100vh - 96px); display: flex; flex-direction: column; overflow: hidden; margin: 0; background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; box-shadow: var(--shadow); padding: 14px 16px; text-align: left; font-family: system-ui,-apple-system,Segoe UI,sans-serif; }\n  .tool.open .box { border-radius: 0 0 var(--radius) var(--radius); }\n  .settings[hidden] { display: none; }\n  .settings h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; letter-spacing: -.01em; display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; }\n  .save-state { font-size: 10px; font-weight: 400; color: var(--ok); }\n  .settings .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 12px; border-bottom: 1px solid var(--soft); padding-bottom: 8px; flex: 0 0 auto; }\n  .settings .tab { display: inline-flex; align-items: center; justify-content: center; width: auto; height: 26px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }\n  .settings .tab:hover { color: var(--ghost-ink); background: var(--ghost-bg); }\n  .settings .tab.active { color: var(--ink); background: var(--ghost-bg); border-color: var(--soft); font-weight: 600; }\n  .panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 2px; }\n  .panel[hidden] { display: none; }\n\n  /* \u2500\u2500 style panel \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }\n  .settings .chip { display: inline-flex; align-items: center; justify-content: center; width: auto; height: 26px; padding: 0 10px; border: 1px solid var(--ghost-border); border-radius: 6px; background: var(--ghost-bg); color: var(--ghost-ink); font: inherit; font-size: 11.5px; white-space: nowrap; cursor: pointer; }\n  .settings .chip:hover { background: var(--row-bg); border-color: var(--ghost-border); }\n  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; max-height: 150px; overflow: auto; margin-bottom: 12px; padding-right: 2px; font-size: 12px; color: var(--ghost-ink); }\n  .checks label { display: flex; align-items: center; gap: 7px; cursor: pointer; }\n  .checks input { width: 13px; height: 13px; margin: 0; accent-color: var(--accent); }\n  .custom-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }\n  .settings textarea { width: 100%; min-height: 44px; padding: 6px 8px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--input-bg); color: var(--ink); font-family: var(--mono); font-size: 11px; resize: vertical; }\n  .settings textarea:focus { outline: none; border-color: var(--faint); }\n\n  /* \u2500\u2500 path / output / toolbar panels \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--ghost-ink); }\n  .row select { width: 150px; height: 28px; padding: 0 8px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--input-bg); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }\n  .row label { display: flex; align-items: center; gap: 7px; cursor: pointer; }\n  .row input[type=\"checkbox\"] { width: 13px; height: 13px; margin: 0; accent-color: var(--accent); }\n\n  .settings .btn { display: inline-flex; align-items: center; justify-content: center; width: auto; height: 28px; padding: 0 12px; border: 1px solid var(--ghost-border); border-radius: 6px; background: var(--ghost-bg); color: var(--ghost-ink); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }\n  .settings .btn:hover { background: var(--row-bg); }\n  .settings .btn.save { background: var(--accent); color: #ffffff; border-color: var(--accent); font-weight: 700; }\n  .settings .btn.save:hover { background: #1e293b; }\n  .settings .btn:disabled { opacity: .45; cursor: not-allowed; }\n  .settings .btn.full { width: 100%; margin-top: 10px; }\n  .side-div { border-top: 1px solid var(--soft); margin: 6px 0; }\n\n  /* \u2500\u2500 path preview panel \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  .settings .path-text { flex: 1; min-width: 0; min-height: 28px; display: flex; align-items: center; padding: 4px 8px; border: 1px solid var(--soft); border-radius: 6px; background: var(--ghost-bg); color: var(--code); font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n  #path-display { white-space: pre-wrap; overflow: auto; max-height: 96px; align-items: flex-start; line-height: 1.45; }\n  .settings .preview-list { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow: auto; margin: 8px 0 10px; padding-right: 2px; }\n  .settings .preview-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px; border: 1px solid var(--row-border); border-radius: 8px; background: var(--row-bg); }\n  .settings .preview-row:hover { border-color: var(--accent); }\n  .settings .preview-row .n { width: 20px; height: 20px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--badge-bg); color: var(--badge-ink); font-size: 11px; font-weight: 700; margin-top: 3px; }\n  .settings .preview-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }\n  .settings .row-actions { display: flex; gap: 6px; }\n  .settings .row-actions button { display: inline-flex; align-items: center; justify-content: center; width: auto; height: 22px; padding: 0 9px; border: 1px solid var(--ghost-border); border-radius: 6px; background: var(--ghost-bg); color: var(--ghost-ink); font: inherit; font-size: 10.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }\n  .settings .row-actions button:hover { border-color: var(--accent); color: var(--ink); }\n  .settings .row-actions button.ok { background: var(--ok); border-color: var(--ok); color: #ffffff; }\n  /* The row's own \u00d7 \u2014 narrower than the text buttons beside it, and destructive. */\n  .settings .row-actions .rm-one { width: 26px; padding: 0; font-size: 13px; line-height: 1; }\n  .settings .row-actions .rm-one:hover { border-color: var(--err); color: var(--err); background: var(--row-bg); }\n  .settings .preview-row.expanded .path-text { white-space: normal; word-break: break-all; overflow: visible; }\n  .settings .preview-notes { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }\n  .settings .preview-notes:empty { display: none; }\n  .settings .note { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font-size: 10px; color: #78350f; background: #fffbeb; border: 1px solid #fde68a; border-radius: 999px; padding: 1px 4px 1px 7px; }\n  .settings .note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n  .settings .note button { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #b45309; font-size: 11px; line-height: 1; cursor: pointer; }\n  .settings .note button:hover { background: #fde68a; }\n  .settings .note-editor { display: flex; gap: 4px; align-items: center; }\n  .settings .note-input { flex: 1; min-width: 0; height: 24px; padding: 0 7px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; font-size: 11px; }\n  .settings .note-input:focus { outline: none; border-color: var(--accent); }\n  .settings .note-save { flex: none; display: inline-flex; align-items: center; justify-content: center; width: auto; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--accent); color: #ffffff; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }\n  .settings .preview-meta { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }\n  .settings .meta { font-size: 10px; color: var(--muted); background: var(--row-bg); border: 1px solid var(--soft); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }\n  .settings .preview-actions { display: none; align-items: center; justify-content: space-between; gap: 8px; }\n  .settings .preview-actions.open { display: flex; }\n  .settings .preview-actions .group { display: flex; gap: 8px; }\n</style>\n<svg id=\"overlay\" xmlns=\"http://www.w3.org/2000/svg\"><path id=\"ocean\" fill-rule=\"evenodd\" d=\"\"/><path id=\"island\" d=\"\"/></svg>\n<div id=\"dialog\" class=\"tool\">\n  <div class=\"box\" id=\"dialog-header\">\n    <button id=\"stepBackBtn\" title=\"To parent\" aria-label=\"To parent\"><svg viewBox=\"0 0 24 24\"><path d=\"M15 6l-6 6 6 6\"/></svg></button>\n    <button id=\"stepNextBtn\" title=\"To child\" aria-label=\"To child\"><svg viewBox=\"0 0 24 24\"><path d=\"M9 6l6 6-6 6\"/></svg></button>\n    <button id=\"configBtn\" title=\"Settings\" aria-label=\"Settings\" aria-expanded=\"false\" aria-controls=\"settingsPanel\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z\"/><path d=\"M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z\"/></svg></button>\n    <button id=\"addBtn\" title=\"Add to picked paths\" aria-label=\"Add to picked paths\">+</button>\n    <button class=\"copy\" id=\"copyBtn\" title=\"Copy path\" aria-label=\"Copy path\">Copy path</button>\n    <button id=\"moveBtn\" title=\"Drag to move\" aria-label=\"Drag to move\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3\"/></svg></button>\n    <button class=\"close\" id=\"quitBtn\" title=\"Quit\" aria-label=\"Quit\"><svg viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg></button>\n  </div>\n\n  <section class=\"settings\" id=\"settingsPanel\" hidden>\n    <h2>Settings <span class=\"save-state\" id=\"saveState\">Saved</span></h2>\n    <div class=\"tabs\">\n      <button class=\"tab\" data-tab=\"style\">Style</button>\n      <button class=\"tab\" data-tab=\"config\">Config</button>\n      <button class=\"tab\" data-tab=\"preview\">Path Preview</button>\n    </div>\n\n    <div class=\"panel\" data-panel=\"style\" hidden>\n      <div class=\"presets\">\n        <button class=\"chip preset-btn\" data-preset=\"color\">color only</button>\n        <button class=\"chip preset-btn\" data-preset=\"essentials\">essentials</button>\n        <button class=\"chip preset-btn\" data-preset=\"typography\">typography</button>\n        <button class=\"chip preset-btn\" data-preset=\"box\">box</button>\n        <button class=\"chip preset-btn\" data-preset=\"all\">all</button>\n        <button class=\"chip preset-btn\" data-preset=\"clear\">clear</button>\n      </div>\n      <div class=\"checks\" id=\"config-checks\"></div>\n      <div class=\"custom-label\">Custom (comma-separated):</div>\n      <textarea id=\"config-custom\" rows=\"2\" placeholder=\"e.g. color, background-color, font-size\"></textarea>\n    </div>\n\n    <div class=\"panel\" data-panel=\"config\" hidden>\n      <div class=\"row\"><span>Default format</span><select id=\"format-select\"><option value=\"context\">Context</option><option value=\"classic-context\">Classic Context</option><option value=\"xpath\">XPath</option><option value=\"css\">CSS</option><option value=\"pw\">Playwright</option></select></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><span>Separator</span><select id=\"sep-select\"><option value=\"newline\">newline</option><option value=\"numbered\">numbered</option><option value=\"comma\">comma</option><option value=\"json\">JSON</option><option value=\"custom\">custom</option></select></div>\n      <div class=\"row\"><span>Custom separator</span><input id=\"sep-custom\" type=\"text\" placeholder=\"e.g. \\\\n\\\\n or ---\" style=\"width:150px;height:28px;\"></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"closeAfterCopy\"> close after copy</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-instantCopy\"> instant copy on click</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-showPathOnCopyHover\" checked> show path on hovering on copy button</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-darkTheme\"> dark theme</label></div>\n      <div class=\"row\"><span>Highlight border color</span><input id=\"highlight-border-color\" type=\"text\" placeholder=\"#4A90D9\" style=\"width:150px;height:28px;\"></div>\n      <div class=\"row\"><span>Max depth</span><input id=\"max-depth\" type=\"number\" min=\"1\" max=\"200\" style=\"width:80px;height:28px;\"></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-child\" checked> to child</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-parent\" checked> to parent</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-move\" checked> show move button</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-settings\" checked> show settings</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-info\" checked> show element info</label></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-corner-tl\"> show tl in hover</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-corner-tr\"> show tr in hover</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-corner-bl\"> show bl in hover</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-corner-br\"> show br in hover</label></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><span style=\"font-weight:600\">Context</span></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeURL\" checked disabled> Page URL (always on, cannot disable)</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeSource\" checked> Source file path</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeComponentChain\" checked> Component chain</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeUsage\"> Rendered inside</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeViewport\" checked> Viewport size</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeTitle\"> Page title</label></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><span style=\"font-weight:600\">Element</span></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeSelector\" checked> CSS selector</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeDOMPath\"> DOM path</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeClasses\" checked> Classes</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeText\" checked> Text content</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeAttributes\"> Attributes</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includePosition\"> Position and size</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeSection\"> Section heading</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeNearby\"> Nearby text</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeHTML\"> HTML snippet</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeStyles\"> Computed styles</label></div>\n      <div class=\"side-div\"></div>\n      <div class=\"row\"><span style=\"font-weight:600\">Screenshot</span></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeScreenshot\" checked> Capture with new annotation</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeImageBase64\"> Image base64</label></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeImagePath\" checked> Image path (/tmp/copy-ui-path-lite)</label></div>\n      <div class=\"row\"><span>Image resolution (%)</span><input type=\"range\" id=\"imgreso-range\" min=\"0\" max=\"100\" step=\"1\" value=\"50\" style=\"width:120px\"><span id=\"imgreso-val\" style=\"width:38px;text-align:right\">50%</span></div>\n      <div class=\"row\"><span>Image compression (%)</span><input type=\"range\" id=\"imgcomp-range\" min=\"0\" max=\"100\" step=\"1\" value=\"40\" style=\"width:120px\"><span id=\"imgcomp-val\" style=\"width:38px;text-align:right\">40%</span></div>\n      <div class=\"row\"><label><input type=\"checkbox\" id=\"opt-includeScreenshotCompact\"> Include in compact output</label></div>\n    </div>\n\n    <div class=\"panel\" data-panel=\"preview\" hidden>\n      <span class=\"path-text\" id=\"path-display\">Hover over an element\u2026</span>\n      <div class=\"preview-meta\"><span class=\"meta\" id=\"el-info\"></span></div>\n      <div class=\"preview-list\" id=\"queue-list\"></div>\n      <div class=\"preview-actions\" id=\"multi-actions\">\n        <span class=\"meta\" id=\"queue-count\">0 paths</span>\n        <div class=\"group\">\n          <button class=\"btn\" id=\"clearBtn\">Clear</button>\n          <button class=\"btn save\" id=\"copyAllBtn\" disabled>Copy All</button>\n        </div>\n      </div>\n      <button class=\"btn full\" id=\"copyIdBtn\" disabled>Copy Selected id</button>\n    </div>\n  </section>\n</div>";
   shadow.appendChild(tpl.content.cloneNode(true));
 
   document.documentElement.appendChild(host);
@@ -836,7 +861,28 @@
       '};',
       'window.addEventListener("ctp:get-context", function(e) {',
       '  var d = (e && e.detail) || {};',
-      '  var r = (window.__ctpCollectContext && d.el) ? window.__ctpCollectContext(d.el) : null;',
+      '  var el = null;',
+      '  try {',
+      '    if (d.v !== 2) { el = null; }',
+      '    else if (typeof d.x === "number" && typeof d.y === "number" && isFinite(d.x) && isFinite(d.y)) {',
+      '      var stack = (document.elementsFromPoint) ? document.elementsFromPoint(d.x, d.y) : [document.elementFromPoint(d.x, d.y)];',
+      '      for (var i = 0; i < stack.length; i++) {',
+      '        var n = stack[i];',
+      '        if (!n || !n.tagName) continue;',
+      '        if (n.id === "ctp-picker-root" || n.id === "ctp-lite-toast") continue;',
+      '        if (n.classList && n.classList.contains("ctp-badge")) continue;',
+      '        if (n.closest && n.closest(".ctp-badge")) continue;',
+      '        if (d.tag && String(n.tagName).toLowerCase() !== String(d.tag).toLowerCase()) continue;',
+      '        if (d.tid) {',
+      '          var nt = null;',
+      '          try { nt = (d.tidAttr && n.getAttribute) ? n.getAttribute(d.tidAttr) : null; } catch (aErr) { nt = null; }',
+      '          if (nt !== d.tid && n.id !== d.tid) continue;',
+      '        }',
+      '        el = n; break;',
+      '      }',
+      '    }',
+      '  } catch (err) { el = null; }',
+      '  var r = (window.__ctpCollectContext && el) ? window.__ctpCollectContext(el) : null;',
       '  window.dispatchEvent(new CustomEvent("ctp:context-result", { detail: { id: d.id, result: r } }));',
       '});'
     ].join('\n');
@@ -845,7 +891,7 @@
   }
   injectMainBridge();
 
-  function requestMainContext(el) {
+  function requestMainContext(el, px, py) {
     return new Promise(function (resolve) {
       var id = 'ctp_' + Math.random().toString(36).slice(2);
       function handler(e) {
@@ -855,7 +901,25 @@
         resolve(d.result || null);
       }
       window.addEventListener('ctp:context-result', handler);
-      try { window.dispatchEvent(new CustomEvent('ctp:get-context', { detail: { id: id, el: el } })); }
+      try {
+        var x, y;
+        if (typeof px === 'number' && typeof py === 'number' && isFinite(px) && isFinite(py)) {
+          x = px; y = py;
+        } else {
+          var rect = null;
+          try { rect = el.getBoundingClientRect(); } catch (rectErr) { resolve(null); return; }
+          if (!rect || !isFinite(rect.left) || !isFinite(rect.top) || !isFinite(rect.width) || !isFinite(rect.height) || rect.width <= 0 || rect.height <= 0) { resolve(null); return; }
+          x = rect.left + rect.width / 2; y = rect.top + rect.height / 2;
+        }
+        var tag = (el && el.tagName) ? el.tagName : null;
+        var tid = null, tidAttr = null;
+        try {
+          var t = getTestId(el);
+          if (t && t.value) { tid = String(t.value); tidAttr = t.name; }
+          else if (el && el.id) { tid = String(el.id); tidAttr = null; }
+        } catch (tidErr) { tid = null; tidAttr = null; }
+        window.dispatchEvent(new CustomEvent('ctp:get-context', { detail: { id: id, v: 2, x: x, y: y, tag: tag, tid: tid, tidAttr: tidAttr } }));
+      }
       catch (err) { resolve(null); }
       setTimeout(function () { window.removeEventListener('ctp:context-result', handler); resolve(null); }, 200);
     });
@@ -1059,11 +1123,11 @@
     setTimeout(function () { var c = contextCache.get(el); if (c && !(c.source && c.source.file)) runSourceSearch(el); }, 1500);
   }
 
-  async function collectSource(el) {
+  async function collectSource(el, px, py) {
     var c = ensureContext(el);
     // Layer 1 main bridge
     var info = null;
-    try { info = await requestMainContext(el); } catch (e) { info = null; }
+    try { info = await requestMainContext(el, px, py); } catch (e) { info = null; }
     if (info) {
       if (!c.source) c.source = { framework: null, file: null, line: null, componentChain: null, usage: null };
       if (info.framework) c.source.framework = info.framework;
@@ -1425,8 +1489,8 @@
   // ── Toolbar toggles ─────────────────────────────────────────────
   // A checked box shows the control; unchecking removes it from the bar.
   var TOOLBAR_TARGETS = {
-    'opt-child': '#stepBackBtn',
-    'opt-parent': '#stepNextBtn',
+    'opt-child': '#stepNextBtn',
+    'opt-parent': '#stepBackBtn',
     'opt-move': '#moveBtn',
     'opt-settings': '#configBtn',
     'opt-info': '#el-info'
@@ -1591,6 +1655,19 @@
   var savedPath = [];
   var pathIndex = -1;
   var isNavigating = false;
+  // Anchor for parent/child navigation: the last explicitly selected element
+  // (freeze or queue add) plus wherever steps have moved since. Hover changes
+  // currentEl for display, but steps snap back to navEl first so Up/Down work
+  // from the selected point even after the mouse moved elsewhere.
+  var navEl = null;
+  // Full leaf-to-root chain of the selection. Snap restores it so the way
+  // back down stays intact; rebuilding from the anchor alone would drop the
+  // descendants below the anchor and strand Down/Right mid-chain.
+  var selChain = null;
+  function setSelection(el) {
+    navEl = el;
+    selChain = el ? savePathFromElement(el) : null;
+  }
   var dragging = false;
   var dragOffsetX = 0;
   var dragOffsetY = 0;
@@ -1675,16 +1752,26 @@
     updateCopyBtn();
   }
 
-  function updateUI(el) {
+  function updateUI(el, px, py) {
     if (!el || el === currentEl) return;
     currentEl = el;
+    // Keep parent/child navigation alive for hover and tap selections, not only
+    // right-click freezes (touch has no right-click). Rebuild the chain only
+    // when the new element is not already on it, so stepping stays stable.
+    if (!isNavigating) {
+      if (!savedPath || savedPath.indexOf(el) < 0) savePath(el);
+      else updateNavButtons();
+    }
     // Kick off layered source resolution (framework -> build plugin -> search)
-    // and re-prove after source maps arrive late.
+    // and re-prove after source maps arrive late. Late re-probes reuse the
+    // original pointer when present so tid-less elements do not mis-resolve
+    // via center; without a pointer they fall back to center.
     try {
       ensureContext(el);
-      collectSource(el);
-      setTimeout(function () { if (contextCache.has(el)) collectSource(el); }, 500);
-      setTimeout(function () { if (contextCache.has(el)) collectSource(el); }, 1500);
+      collectSource(el, px, py);
+      var sx = px, sy = py;
+      setTimeout(function () { if (contextCache.has(el)) collectSource(el, sx, sy); }, 500);
+      setTimeout(function () { if (contextCache.has(el)) collectSource(el, sx, sy); }, 1500);
     } catch (e) {}
     var rect = el.getBoundingClientRect();
     var vw = window.innerWidth;
@@ -2033,6 +2120,7 @@
       showToast('Hover an element first', true);
       return;
     }
+    setSelection(el);
     for (var i = 0; i < collected.length; i++) {
       if (collected[i].el === el) {
         showToast('Already added #' + collected[i].n, true);
@@ -2056,6 +2144,7 @@
         break;
       }
     }
+    if (navEl === el) setSelection(collected.length ? collected[collected.length - 1].el : null);
     renumberBadges();
     renderQueue();
   }
@@ -2063,6 +2152,8 @@
   function clearQueue() {
     for (var i = 0; i < collected.length; i++) removeBadge(collected[i]);
     collected = [];
+    navEl = null;
+    selChain = null;
     renderQueue();
     showToast('Queue cleared');
   }
@@ -2218,6 +2309,8 @@
     savedPath = [];
     pathIndex = -1;
     isNavigating = false;
+    navEl = null;
+    selChain = null;
     for (var qi = 0; qi < collected.length; qi++) removeBadge(collected[qi]);
     collected = [];
     overlay.removeEventListener('mousemove', onMouseMove);
@@ -2249,7 +2342,7 @@
       rafPending = false;
       var el = elFromPoint(lastX, lastY);
       if (el) {
-        updateUI(el);
+        updateUI(el, lastX, lastY);
       }
     });
   }
@@ -2268,8 +2361,9 @@
     if (frozen) { unfreeze(); return; }
     var el = elFromPoint(e.clientX, e.clientY);
     if (el) {
-      updateUI(el);
+      updateUI(el, e.clientX, e.clientY);
       if (!settings.instantCopy) { addItem(el); return; }
+      setSelection(el);
       doCopy(e.ctrlKey);
     }
   }
@@ -2285,16 +2379,22 @@
     var el = elFromPoint(e.clientX, e.clientY);
     if (el) {
       savePath(el);
-      updateUI(el);
+      updateUI(el, e.clientX, e.clientY);
+      setSelection(el);
     }
   }
 
   function onKeyDown(e) {
-    if (e.key === 'Escape') quit();
-    if (frozen) {
-      if (e.key === 'ArrowLeft') stepBack();
-      if (e.key === 'ArrowRight') stepNext();
-    }
+    if (e.key === 'Escape') { quit(); return; }
+    var k = e.key;
+    if (k !== 'ArrowLeft' && k !== 'ArrowRight' && k !== 'ArrowUp' && k !== 'ArrowDown') return;
+    if (!frozen && !currentEl) return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    var moved = false;
+    if (k === 'ArrowLeft' || k === 'ArrowUp') moved = stepBack();
+    else moved = stepNext();
+    if (moved) e.preventDefault();
   }
 
   function onDragStart(e) {

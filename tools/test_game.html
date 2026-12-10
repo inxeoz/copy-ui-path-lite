@@ -1,0 +1,63 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Deep Delve — nav gauntlet</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  body{font-family:system-ui;margin:0;padding:24px;background:#101418;color:#e8e8e8}
+  main{max-width:760px;margin:0 auto}
+  header,section,div,aside,ul,li,h1,h2,span{display:block}
+  span.i{display:inline-block;padding:6px 10px}
+  .box{border:1px solid #3a4552;border-radius:8px;padding:14px;margin:10px 0;background:#161c24}
+  h1,h2{margin:0 0 8px}
+  ul{list-style:none;margin:0;padding:0}
+  li{border:1px solid #3a4552;border-radius:6px;padding:8px 10px;margin:6px 0;background:#1a212c}
+</style>
+</head><body>
+<main data-testid="game-root">
+  <header data-testid="hud" class="box">
+    <h1 data-testid="game-title">Deep Delve</h1>
+    <div data-testid="score-board"><span class="i" data-testid="score-label">Score</span><span class="i" data-testid="score-value">0</span></div>
+  </header>
+  <section data-testid="world-map" class="box">
+    <div data-testid="region-north" class="box">
+      <h2 data-testid="region-north-name">Northlands</h2>
+      <div data-testid="tower" class="box">
+        <div data-testid="floor-1" class="box"><span class="i" data-testid="rusty-key">rusty key</span></div>
+        <div data-testid="floor-2" class="box">
+          <div data-testid="armory" class="box">
+            <div data-testid="rack" class="box"><span class="i" data-testid="sword">sword</span></div>
+          </div>
+        </div>
+        <div data-testid="floor-3" class="box">
+          <div data-testid="treasury" class="box">
+            <div data-testid="chest-gold" class="box"><span class="i" data-testid="ruby">ruby</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div data-testid="region-south" class="box">
+      <h2 data-testid="region-south-name">South Caves</h2>
+      <div data-testid="cavern" class="box">
+        <div data-testid="tunnel" class="box">
+          <div data-testid="grotto" class="box">
+            <div data-testid="chest-blue" class="box"><span class="i" data-testid="sapphire">sapphire</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div data-testid="region-east" class="box">
+      <h2 data-testid="region-east-name">East Hut</h2>
+      <div data-testid="hut" class="box"><span class="i" data-testid="lantern">lantern</span></div>
+    </div>
+  </section>
+  <aside data-testid="quest-log" class="box">
+    <h2 data-testid="quest-title">Quests</h2>
+    <ul data-testid="quest-list">
+      <li data-testid="quest-1">Find the rusty key</li>
+      <li data-testid="quest-2">Take the sword</li>
+      <li data-testid="quest-3">Steal the ruby</li>
+      <li data-testid="quest-4">Steal the sapphire</li>
+      <li data-testid="quest-5">Light the lantern</li>
+    </ul>
+  </aside>
+</main>
+</body></html>

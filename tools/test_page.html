@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>copy-ui-path-lite browser test</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  body{font-family:system-ui;margin:0;padding:40px;background:#fff;color:#111}
+  .card{border:1px solid #ccc;padding:24px;max-width:520px}
+  input{font-size:16px;padding:8px;width:280px}
+  #hidden-probe{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden}
+</style>
+</head><body>
+<main data-testid="app-root">
+  <div data-testid="parent-card" class="card" id="parentCard">
+    <h2 data-testid="title">Onboarding</h2>
+    <div data-testid="row" id="row">
+      <label data-testid="email-label" for="email">Email</label>
+      <input data-testid="email-input" id="email" type="email" value="a@b.c">
+    </div>
+  </div>
+  <div id="hidden-probe" data-testid="hidden-probe"></div>
+</main>
+</body></html>

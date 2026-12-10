@@ -20,7 +20,7 @@ CHROMIUM_VERSION := $(shell python3 -c "import json;print(json.load(open('$(CHRO
 
 ZIP_EXCLUDES := -x "*.git*" -x "*.DS_Store" -x "*.md"
 
-.PHONY: all build check-versions check-devtools-sync ui ui-check themes sync firefox chromium chrome clean lint run-firefox version help
+.PHONY: all build check-versions check-devtools-sync ui ui-check themes sync firefox chromium chrome clean lint run-firefox test test-unit test-firefox test-deps version help
 
 all: build
 
@@ -101,6 +101,24 @@ clean:
 version:
 	@echo "firefox  $(FIREFOX_VERSION)"
 	@echo "chromium $(CHROMIUM_VERSION)"
+
+TEST_PY := $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python3)
+
+## test-deps — install browser-test deps (selenium) into the venv
+test-deps:
+	@uv pip install --python $(TEST_PY) selenium
+
+## test-unit — fast Node checks of the nav + bridge logic
+test-unit:
+	@node tools/test_unit.cjs
+
+## test-firefox — real headless-Firefox checks, one test per behavior
+test-firefox:
+	@$(TEST_PY) tools/build_ui.py --theme $(THEME) --check
+	@$(TEST_PY) tools/test_browser.py
+
+## test — full suite: unit + real browser (also try: make test firefox)
+test: test-unit test-firefox
 
 help:
 	@grep -E '^## ' $(MAKEFILE_LIST) | sed 's/## /  /'
