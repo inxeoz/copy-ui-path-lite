@@ -281,8 +281,8 @@
     if (el.className && typeof el.className === 'string') {
       classes = el.className.trim().split(/\s+/).filter(Boolean).map(function(c) { return '.' + CSS.escape(c); });
     }
-    if (classes.length) return tag + classes.join('') + ':nth-child(' + siblingIndex(el) + ')';
-    return tag + ':nth-child(' + siblingIndex(el) + ')';
+    if (classes.length) return tag + classes.join('') + ':nth-of-type(' + siblingIndex(el) + ')';
+    return tag + ':nth-of-type(' + siblingIndex(el) + ')';
   }
 
   function buildCSSSelector(el) {
@@ -623,12 +623,67 @@
     return text;
   }
 
+  // Hide the picker's own chrome (toolbox, toast, numbered badges, overlays
+  // and picked-element outlines) while captureVisibleTab takes the shot.
+  function hidePickerChrome() {
+    var hidden = [];
+    function hide(el) {
+      if (!el || !el.style || el.style.display === 'none') return;
+      var prev = el.style.getPropertyValue('display');
+      var prio = el.style.getPropertyPriority('display');
+      el.style.setProperty('display', 'none', 'important');
+      hidden.push({ el: el, prev: prev, prio: prio });
+    }
+    hide(host);
+    hide(hlEl);
+    if (cornerLabels) cornerLabels.forEach(hide);
+    hide(centerLabel);
+    hide(document.getElementById('ctp-lite-toast'));
+    var badges = document.querySelectorAll('.ctp-badge');
+    for (var i = 0; i < badges.length; i++) hide(badges[i]);
+    var outlines = [];
+    for (var j = 0; j < collected.length; j++) {
+      var item = collected[j];
+      if (!item.el || !item.el.style) continue;
+      var cur = item.el.style.outline;
+      var orig = item.origOutline || '';
+      if (!cur || cur === orig) continue;
+      item.el.style.outline = orig;
+      outlines.push({ el: item.el, prev: cur });
+    }
+    return function restorePickerChrome() {
+      for (var k = 0; k < hidden.length; k++) {
+        var h = hidden[k];
+        if (h.prio) h.el.style.setProperty('display', h.prev, h.prio);
+        else if (h.prev) h.el.style.setProperty('display', h.prev);
+        else h.el.style.removeProperty('display');
+      }
+      for (var m = 0; m < outlines.length; m++) outlines[m].el.style.outline = outlines[m].prev;
+    };
+  }
+
+  // Intersect an element rect with the captured visible tab. Using raw
+  // viewport-relative rects as canvas source coordinates produces negative
+  // offsets or transparent bands when the element extends off-screen.
+  function visibleCaptureRect(rect, vw, vh) {
+    var left = Math.max(0, rect.left);
+    var top = Math.max(0, rect.top);
+    var right = Math.min(vw, rect.right);
+    var bottom = Math.min(vh, rect.bottom);
+    return { left: left, top: top, width: right - left, height: bottom - top };
+  }
+
   function captureElementScreenshot(el) {
     if ((!settings.includeImagePath && !settings.includeImageBase64) || !el) return Promise.resolve(null);
     var rect = null;
     try { rect = el.getBoundingClientRect(); } catch (e) { rect = null; }
     if (!rect || !rect.width || !rect.height) { console.log('[copy-ui-path-lite] bad rect', rect && rect.width, rect && rect.height); return Promise.resolve(null); }
+    var vw = window.innerWidth || 0;
+    var vh = window.innerHeight || 0;
+    var vis = visibleCaptureRect(rect, vw, vh);
+    var restoreChrome = hidePickerChrome();
     return sendMessage({ action: 'ctp-capture-visible' }).then(function (res) {
+      restoreChrome();
       if (!res || !res.dataUrl) {
         console.error('[copy-ui-path-lite] screenshot capture failed:', res && res.error);
         return null;
@@ -636,20 +691,27 @@
       return new Promise(function (resolve) {
         var img = new Image();
         img.onload = function () { console.log('[copy-ui-path-lite] capture crop img onload');
+          if (vis.width < 1 || vis.height < 1) { console.log('[copy-ui-path-lite] element outside viewport', rect); resolve(null); return; }
           var dpr = window.devicePixelRatio || 1;
+          var scaleX = vw > 0 ? img.width / vw : dpr;
+          var scaleY = vh > 0 ? img.height / vh : dpr;
+          var sx = vis.left * scaleX;
+          var sy = vis.top * scaleY;
+          var sw = vis.width * scaleX;
+          var sh = vis.height * scaleY;
           var crop = function (width, height, mime, quality) {
             var canvas = document.createElement('canvas');
             canvas.width = width;
             canvas.height = height;
             var ctx = canvas.getContext('2d');
             if (!ctx) return null;
-            ctx.drawImage(img, rect.left * dpr, rect.top * dpr, rect.width * dpr, rect.height * dpr, 0, 0, width, height);
+            ctx.drawImage(img, sx, sy, sw, sh, 0, 0, width, height);
             try { return canvas.toDataURL(mime, quality); } catch (e) { return null; }
           };
-          // Saved file: full element size, lossless PNG. The sliders never
-          // reduce the file; they only control the base64 payload below.
-          var fullW = Math.max(1, Math.round(rect.width * dpr));
-          var fullH = Math.max(1, Math.round(rect.height * dpr));
+          // Saved file: full visible element size, lossless PNG. The sliders
+          // never reduce the file; they only control the base64 payload below.
+          var fullW = Math.max(1, Math.round(sw));
+          var fullH = Math.max(1, Math.round(sh));
           var fileDataUrl = crop(fullW, fullH, 'image/png');
           console.log('[copy-ui-path-lite] full-quality crop ' + fullW + 'x' + fullH);
 
@@ -662,8 +724,8 @@
           if (compLevel > 100) compLevel = 100;
           var quality = Math.max(0.01, (100 - compLevel) / 100);
           var scale = resoPct / 100;
-          var outW = Math.max(1, Math.round(rect.width * dpr * scale));
-          var outH = Math.max(1, Math.round(rect.height * dpr * scale));
+          var outW = Math.max(1, Math.round(sw * scale));
+          var outH = Math.max(1, Math.round(sh * scale));
           var dataUrl = crop(outW, outH, 'image/jpeg', quality) || crop(outW, outH, 'image/png');
           console.log('[copy-ui-path-lite] base64 crop ' + outW + 'x' + outH);
           resolve(dataUrl || fileDataUrl ? { dataUrl: dataUrl, fileDataUrl: fileDataUrl || dataUrl } : null);
@@ -671,6 +733,9 @@
         img.onerror = function () { console.error("[copy-ui-path-lite] capture crop img onerror"); resolve(null); };
         img.src = res.dataUrl;
       });
+    }, function (err) {
+      restoreChrome();
+      throw err;
     });
   }
 
@@ -1156,10 +1221,39 @@
   }
 
   // ── Fingerprint ─────────────────────────────────────────────────
+  function isPickerChrome(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.id === 'ctp-picker-root' || el.id === 'ctp-lite-toast') return true;
+    if (el.classList) {
+      if (el.classList.contains('ctp-badge') || el.classList.contains('ctp-corner') ||
+          el.classList.contains('ctp-highlight') || el.classList.contains('ctp-center-label')) return true;
+    }
+    return false;
+  }
+
+  function pageText(el) {
+    if (!el) return '';
+    var out = [];
+    function walk(node) {
+      if (node.nodeType === 3) { out.push(node.nodeValue); return; }
+      if (node.nodeType !== 1 || isPickerChrome(node)) return;
+      for (var i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i]);
+    }
+    for (var j = 0; j < el.childNodes.length; j++) walk(el.childNodes[j]);
+    return out.join('').trim().replace(/\s+/g, ' ');
+  }
+
+  function pageHTML(el) {
+    var clone = el.cloneNode(true);
+    var chrome = clone.querySelectorAll('#ctp-picker-root, #ctp-lite-toast, .ctp-badge, .ctp-corner, .ctp-highlight, .ctp-center-label');
+    for (var i = 0; i < chrome.length; i++) chrome[i].remove();
+    return clone.outerHTML;
+  }
+
   function buildFingerprint(el) {
     var rect = el.getBoundingClientRect();
     var cls = (el.className && typeof el.className === 'string') ? el.className.trim().split(/\\s+/).filter(Boolean) : [];
-    var text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+    var text = pageText(el).slice(0, 200);
     // selector
     var selector = '';
     try { selector = getSelectorPath(el, 'css'); } catch (e) { selector = el.tagName.toLowerCase(); }
@@ -1175,8 +1269,8 @@
     // nearby
     var prevText = '', nextText = '';
     try {
-      if (el.previousElementSibling) prevText = (el.previousElementSibling.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80);
-      if (el.nextElementSibling) nextText = (el.nextElementSibling.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+      if (el.previousElementSibling) prevText = pageText(el.previousElementSibling).slice(0, 80);
+      if (el.nextElementSibling) nextText = pageText(el.nextElementSibling).slice(0, 80);
     } catch (e) {}
     // section
     var section = '';
@@ -1206,7 +1300,7 @@
       });
     } catch (e) {}
     var html = '';
-    try { html = el.outerHTML.slice(0, 200); } catch (e) {}
+    try { html = pageHTML(el).slice(0, 200); } catch (e) {}
     return {
       selector: selector,
       domPath: domPath,
@@ -1287,7 +1381,7 @@
 
   function elLabel(el) {
     var tag = el.tagName.toLowerCase();
-    var text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    var text = pageText(el).slice(0, 40);
     return tag + (text ? ' "' + text + '"' : '');
   }
 
@@ -1577,6 +1671,7 @@
 
   // Highlight overlay
   var hlEl = document.createElement('div');
+  hlEl.className = 'ctp-highlight';
   hlEl.style.cssText = 'position:fixed;pointer-events:none;border:2px solid #4A90D9;z-index:2147483646;display:none;';
   document.body.appendChild(hlEl);
 
@@ -1643,6 +1738,7 @@
 
   // Center z-index label
   var centerLabel = document.createElement('div');
+  centerLabel.className = 'ctp-center-label';
   centerLabel.style.cssText = 'position:fixed;z-index:2147483646;font:12px/1 SF Mono,Cascadia Code,Fira Code,Menlo,monospace;color:#1E3A5F;background:#FFD700;padding:2px 6px;border-radius:4px;pointer-events:none;display:none;';
   document.body.appendChild(centerLabel);
 

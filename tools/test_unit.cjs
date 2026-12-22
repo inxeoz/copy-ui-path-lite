@@ -255,6 +255,35 @@ testRequest().then(()=>{
   lastPrevented=false; onKeyDown({key:'a',target:{tagName:'DIV'},preventDefault:()=>{lastPrevented=true;}});
   ok('non-arrow ignored', lastPrevented===false);
 
+  // 6. CSS selector and visible screenshot crop offset
+  ok('css selector uses nth-of-type', src.includes("':nth-of-type(' + siblingIndex(el)") && !src.includes("':nth-child(' + siblingIndex(el)"));
+  global.CSS = { escape: (s) => s };
+  global.getTestId = () => null;
+  const fnSrc = (name) => {
+    const m = src.match(new RegExp(`function ${name}\\([^)]*\\)[\\s\\S]*?\\n  \\}\\n`));
+    if (!m) { ok(`extract ${name}`, false); return ''; }
+    return m[0];
+  };
+  eval(fnSrc('siblingIndex') + fnSrc('segCSS') + fnSrc('visibleCaptureRect'));
+  function node(tag, parent) {
+    return { tagName: tag, parentElement: parent, children: [], className: '', id: '', getAttribute: () => null };
+  }
+  const html = node('HTML', null), head = node('HEAD', html), body = node('BODY', html);
+  const skip = node('A', body), frame = node('DIV', body), footer = node('FOOTER', body), toast = node('DIV', body);
+  html.children = [head, body];
+  body.children = [skip, frame, footer, toast];
+  ok('body selector matches body', segCSS(body) === 'body:nth-of-type(1)', segCSS(body));
+  ok('footer selector matches footer', segCSS(footer) === 'footer:nth-of-type(1)', segCSS(footer));
+  ok('duplicate tags get distinct nth-of-type', segCSS(toast) === 'div:nth-of-type(2)', segCSS(toast));
+  const visScrolled = visibleCaptureRect({ left: 0, top: -111, right: 1703, bottom: 965 }, 1703, 989);
+  ok('crop clamps negative top', visScrolled.left === 0 && visScrolled.top === 0 && visScrolled.width === 1703 && visScrolled.height === 965, JSON.stringify(visScrolled));
+  const visTall = visibleCaptureRect({ left: 0, top: 0, right: 1703, bottom: 1687 }, 1703, 989);
+  ok('crop clamps tall element to viewport', visTall.top === 0 && visTall.width === 1703 && visTall.height === 989, JSON.stringify(visTall));
+  const visLeft = visibleCaptureRect({ left: -50, top: 900, right: 100, bottom: 950 }, 1703, 989);
+  ok('crop clamps negative left', visLeft.left === 0 && visLeft.top === 900 && visLeft.width === 100 && visLeft.height === 50, JSON.stringify(visLeft));
+  const visOut = visibleCaptureRect({ left: 0, top: 1000, right: 100, bottom: 1100 }, 1703, 989);
+  ok('crop rejects off-screen element', visOut.width <= 0 || visOut.height <= 0, JSON.stringify(visOut));
+
   console.log(`\nRESULT pass=${pass} fail=${fail}`);
   process.exit(fail===0?0:1);
 });

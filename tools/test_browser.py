@@ -281,6 +281,52 @@ def main() -> int:
         perm2 = [e for e in errs2 if "Permission" in e or "denied" in e]
         check("game-no-permission-spam", not perm2, json.dumps(perm2[:3]))
 
+        # 10b. Screenshot capture hides picker chrome (toast, badges, outlines)
+        driver.execute_script("""
+          window.__ctpCaptureSnapshot = null;
+          window.chrome = { runtime: { sendMessage: function (msg, cb) {
+            if (msg.action === 'ctp-capture-visible') {
+              var vis = function (sel) {
+                var e = document.querySelector(sel);
+                return e ? getComputedStyle(e).display : 'absent';
+              };
+              window.__ctpCaptureSnapshot = {
+                host: vis('#ctp-picker-root'),
+                toast: vis('#ctp-lite-toast'),
+                badge: vis('.ctp-badge'),
+                highlight: vis('.ctp-highlight'),
+                corner: vis('.ctp-corner'),
+                center: vis('.ctp-center-label'),
+                outline: document.querySelector('[data-testid="game-title"]').style.outline
+              };
+              cb({ dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' });
+            } else cb({});
+          }}};
+          window.__ctp_multi.clear();
+          window.__ctp_multi.addEl(document.querySelector('[data-testid="game-title"]'));
+        """)
+        time.sleep(0.2)
+        driver.execute_script("arguments[0].scrollIntoView({block:'center'})",
+                              driver.find_element(By.CSS_SELECTOR, '[data-testid="game-title"]'))
+        driver.execute_script("return window.__ctp_multi.capture(document.querySelector('[data-testid=\"game-title\"]'));")
+        for _ in range(20):
+            if driver.execute_script("return !!window.__ctpCaptureSnapshot;"):
+                break
+            time.sleep(0.1)
+        snap = driver.execute_script("return window.__ctpCaptureSnapshot;") or {}
+        hidden = bool(snap) and all(v == 'none' or v == '' for v in snap.values())
+        check("capture-hides-picker-chrome", hidden, json.dumps(snap))
+        restored = driver.execute_script("""
+          return getComputedStyle(document.getElementById('ctp-picker-root')).display !== 'none'
+            && !!document.getElementById('ctp-lite-toast')
+            && getComputedStyle(document.querySelector('.ctp-badge')).display !== 'none'
+            && !!document.querySelector('[data-testid="game-title"]').style.outline;
+        """)
+        check("capture-restores-picker-chrome", restored)
+        ctx_text = driver.execute_script("return window.__ctp_context.build(document.body);")
+        check("context-excludes-toast", "Added #1" not in ctx_text)
+        driver.execute_script("delete window.chrome; window.__ctp_multi.clear();")
+
         # 11. Escape quits (last: destroys the picker)
         dispatch_key(driver, "Escape")
         time.sleep(0.5)
