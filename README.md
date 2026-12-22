@@ -281,7 +281,7 @@ independent; enable it only if you also want the base64 line.
 
 ## Versions
 
-Both builds share one version number — currently **1.14.0**. `firefox/manifest.json`
+Both builds share one version number — currently **1.15.0**. `firefox/manifest.json`
 is the single source of truth; `make sync` copies its version into
 `chromium/manifest.json`, and every build runs `make check-versions` first, so the
 two can never drift apart.
