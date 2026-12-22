@@ -1,0 +1,1102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>copy-ui-path-lite — Copy an element path</title>
+<meta name="description" content="A browser extension that copies the path of any element on a page and the context around it.">
+<style>
+:root {
+  --primary: #007aff;
+  --secondary: #1d1d1f;
+  --tertiary: #848484;
+  --neutral: #fbfbfb;
+  --surface: #ffffff;
+  --on-surface: #1d1d1f;
+  --muted: #d3d2d2;
+  --border: #e5e7eb;
+  --error: #d92d20;
+  --blue-soft: #e8f2ff;
+  --mono: "OpenTUI Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-full: 9999px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--neutral); color: var(--on-surface);
+  font: 400 16px/24px var(--sans); -webkit-font-smoothing: antialiased;
+}
+a { color: var(--primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre, kbd, .mono { font-family: var(--mono); }
+button, select, input { font: inherit; }
+button { cursor: pointer; }
+::selection { background: var(--blue-soft); color: var(--on-surface); }
+
+/* top bar */
+.topbar { position: sticky; top: 0; z-index: 40; background: var(--neutral); border-bottom: 1px solid var(--border); }
+.topbar-in { display: flex; align-items: center; gap: 16px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--secondary); font: 400 14px/20px var(--mono); white-space: nowrap; }
+.brand:hover { text-decoration: none; }
+.brand-mark { width: 28px; height: 28px; flex: none; display: grid; place-items: center; background: var(--secondary); color: var(--surface); border-radius: var(--r-sm); }
+.brand-mark svg { width: 15px; height: 15px; }
+.chip { display: inline-flex; align-items: center; background: var(--surface); color: var(--tertiary); border: 1px solid var(--border); border-radius: var(--r-full); padding: 4px 10px; font: 500 12px/16px var(--sans); letter-spacing: .01em; }
+.navlinks { display: flex; gap: 24px; margin-left: auto; }
+.navlinks a { color: var(--tertiary); font: 400 14px/20px var(--mono); padding: 6px 0; }
+.navlinks a:hover { color: var(--primary); text-decoration: none; }
+.repo-link { display: inline-flex; align-items: center; padding: 4px; color: var(--tertiary); }
+.repo-link:hover { color: var(--primary); text-decoration: none; }
+
+/* main column */
+.wrap { width: min(980px, 100% - 96px); margin: 0 auto; }
+
+/* buttons — square, 36px, dark primary */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 36px; padding: 11px 16px; border: 1px solid var(--border);
+  border-radius: 0; background: var(--surface); color: var(--on-surface);
+  font: 500 14px/20px var(--sans);
+}
+.btn:hover { border-color: var(--secondary); text-decoration: none; }
+.btn.primary { background: var(--secondary); color: var(--surface); border-color: var(--secondary); }
+.btn.primary:hover { background: var(--primary); border-color: var(--primary); }
+.quiet { font: 500 12px/16px var(--sans); color: var(--tertiary); letter-spacing: .01em; margin-left: 8px; }
+
+/* hero */
+.hero { padding: 72px 0 72px; border-bottom: 1px solid var(--border); }
+.hero h1 {
+  font: 400 clamp(36px, 5vw, 61px)/1.05 var(--mono);
+  letter-spacing: -0.03em; color: var(--secondary); margin: 0 0 22px;
+}
+.hero h1 span { color: var(--primary); }
+.hero .lede { font: 400 18px/25px var(--sans); color: var(--tertiary); max-width: 60ch; margin: 0 0 24px; }
+.actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+/* storyboard */
+.story { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 48px; }
+.story-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.story-top { display: flex; align-items: center; gap: 10px; padding: 12px 16px; font: 400 14px/20px var(--mono); color: var(--secondary); border-bottom: 1px solid var(--border); }
+.story-n { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--border); border-radius: var(--r-sm); font: 400 12px/16px var(--mono); color: var(--tertiary); }
+.story-card:nth-child(2) .story-n, .story-card:nth-child(3) .story-n { background: var(--primary); border-color: var(--primary); color: var(--surface); }
+.story-vis { height: 158px; background: var(--neutral); position: relative; overflow: hidden; padding: 14px; }
+.story-cap { padding: 12px 16px; font: 400 14px/20px var(--sans); color: var(--tertiary); border-top: 1px solid var(--border); }
+.mini-browser { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); height: 100%; padding: 10px 12px; color: var(--on-surface); }
+.mini-bar { display: flex; align-items: center; gap: 5px; margin-bottom: 10px; }
+.mini-bar i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); display: block; }
+.mini-bar span { margin-left: 6px; font: 400 9px/1 var(--mono); color: var(--tertiary); }
+.mini-title { font: 500 12px/16px var(--sans); margin: 0 0 6px; color: var(--secondary); }
+.mini-line { height: 6px; border-radius: 2px; background: var(--border); margin-bottom: 6px; }
+.mini-line.short { width: 58%; }
+.mini-btn { position: absolute; left: 26px; top: 104px; width: 84px; height: 28px; display: grid; place-items: center; background: var(--secondary); color: var(--surface); font: 500 10px/14px var(--sans); border-radius: var(--r-sm); border: 1px solid var(--primary); box-shadow: 0 0 0 2px var(--blue-soft); }
+.mini-pointer { position: absolute; right: -14px; bottom: -15px; width: 18px; height: 18px; }
+.mini-hole { position: absolute; left: 26px; top: 104px; width: 84px; height: 28px; display: grid; place-items: center; background: var(--primary); color: var(--surface); font: 500 10px/14px var(--sans); border: 2px solid var(--secondary); border-radius: var(--r-sm); box-shadow: 0 0 0 999px rgba(29,29,31,.58); }
+.mini-hole-label { position: absolute; left: 26px; top: 83px; z-index: 2; color: var(--surface); background: var(--secondary); font: 400 9px/1 var(--mono); padding: 3px 5px; border-radius: var(--r-sm); }
+.story-clip { background: var(--secondary); height: 100%; border-radius: var(--r-sm); padding: 12px; font: 400 10.5px/16px var(--mono); color: #ffffff; overflow: hidden; }
+.story-clip .k { color: #7ab6ff; display: block; margin-bottom: 2px; }
+.story-clip .v { color: #ffffff; display: block; word-break: break-all; margin-bottom: 9px; }
+.story-clip .u { color: #7ab6ff; }
+
+/* sections */
+section { padding: 72px 0; border-bottom: 1px solid var(--border); }
+.sec-head { margin-bottom: 26px; }
+.sec-head h2 { font: 400 33px/40px var(--mono); letter-spacing: -.01em; color: var(--secondary); margin: 0 0 8px; }
+.sec-head p { margin: 0; color: var(--tertiary); max-width: 68ch; font: 400 16px/24px var(--sans); }
+.sec-head strong { font-weight: 500; color: var(--on-surface); }
+
+/* interactive demo */
+.demo-note { font: 400 14px/20px var(--sans); color: var(--tertiary); margin: 0 0 16px; }
+.demo-note strong { font-weight: 500; color: var(--on-surface); }
+.demo-browser { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.demo-chrome { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--secondary); border-bottom: 1px solid var(--secondary); }
+.dots { display: flex; gap: 5px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: #48484b; display: block; }
+.demo-url { flex: 1; background: #2c2c2f; border: 1px solid #3a3a3d; border-radius: var(--r-sm); padding: 5px 10px; font: 400 12px/16px var(--mono); color: #9cc9ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.demo-mode { font: 400 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: #7ab6ff; border: 1px solid var(--primary); padding: 4px 7px; white-space: nowrap; }
+.demo-stage { position: relative; height: 460px; overflow: hidden; background: var(--neutral); user-select: none; }
+.demo-page { position: absolute; inset: 0; overflow: auto; padding: 22px 28px 60px; background: var(--neutral); color: var(--on-surface); font: 400 13px/19px var(--sans); }
+.demo-app { max-width: 760px; margin: 0 auto; }
+.d-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--secondary); color: var(--surface); border-radius: var(--r-sm); }
+.d-brand { font-weight: 500; }
+.d-head a { color: #7ab6ff; font-size: 12px; }
+.d-main { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; margin-top: 16px; }
+.d-card, .d-form-wrap, .d-shadow-host { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 16px; }
+.d-card h3 { margin: 0 0 4px; font: 500 16px/20px var(--sans); color: var(--secondary); }
+.d-thumb { display: flex; align-items: center; justify-content: center; height: 92px; margin-bottom: 12px; border-radius: var(--r-sm); background: var(--muted); color: var(--tertiary); font: 400 11px/1 var(--mono); }
+.d-thumb img { width: 100%; height: 100%; object-fit: cover; opacity: .9; }
+.d-price { margin: 0 0 12px; font-weight: 500; font-size: 15px; color: var(--secondary); }
+.d-btn { display: inline-block; border: 1px solid var(--border); border-radius: var(--r-sm); padding: 7px 12px; font: 500 12px/16px var(--sans); color: var(--on-surface); background: var(--surface); margin: 0 6px 6px 0; }
+.d-btn.primary { background: var(--primary); border-color: var(--primary); color: var(--surface); }
+.d-btn:disabled { opacity: .45; }
+.d-form-wrap h4 { margin: 0 0 10px; font: 500 13px/18px var(--sans); color: var(--secondary); }
+.d-field { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--r-sm); padding: 7px 9px; font: 400 12px/16px var(--sans); color: var(--on-surface); margin-bottom: 8px; background: var(--surface); }
+.d-form-wrap form { display: flex; flex-direction: column; align-items: flex-start; }
+.d-shadow-host { margin-top: 16px; border-style: dashed; background: var(--neutral); }
+.d-shadow-inner { display: inline-block; background: var(--blue-soft); color: var(--primary); border-radius: var(--r-sm); padding: 5px 10px; font: 500 12px/16px var(--sans); }
+.d-notice { margin-top: 12px; background: var(--surface); border: 1px solid var(--border); color: var(--tertiary); border-radius: var(--r-sm); padding: 8px 12px; font-size: 12px; }
+.d-foot { margin-top: 14px; font: 400 11px/16px var(--sans); color: var(--tertiary); }
+.demo-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 5; display: none; }
+.demo-overlay.on { display: block; }
+.demo-overlay svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#demoOcean { fill: rgba(29,29,31,.55); }
+#demoIsland { fill: rgba(0,122,255,.16); stroke: var(--primary); stroke-width: 2; }
+.demo-outline { position: absolute; border: 2px solid var(--primary); pointer-events: none; display: none; z-index: 6; }
+.demo-corner, .demo-zlabel { position: absolute; z-index: 7; pointer-events: none; display: none; font: 400 10px/1 var(--mono); color: var(--surface); background: var(--secondary); padding: 3px 5px; border-radius: var(--r-sm); white-space: nowrap; }
+.demo-badge { position: absolute; z-index: 9; display: none; align-items: center; background: var(--primary); color: var(--surface); border: 0; border-radius: var(--r-full); padding: 2px 6px; font: 400 11px/1.2 var(--mono); box-shadow: none; }
+.demo-badge .nx { display: none; margin-left: 5px; }
+.demo-badge:hover .nx { display: inline; }
+.demo-tool {
+  position: absolute; right: 16px; bottom: 16px; z-index: 12;
+  width: 360px; max-width: calc(100% - 32px); font: 400 12px/16px var(--mono);
+  --pk-bg: #ffffff;
+  --pk-bar: #ffffff;
+  --pk-ink: #1d1d1f;
+  --pk-muted: #848484;
+  --pk-line: #e5e7eb;
+  --pk-soft: #fbfbfb;
+  --pk-soft2: #f3f4f6;
+  --pk-tab-bg: #1d1d1f;
+  --pk-tab-ink: #ffffff;
+  --pk-code: #007aff;
+  --pk-shadow: 0 4px 18px rgba(29,29,31,.09);
+}
+.demo-tool.dark {
+  --pk-bg: #1d1d1f;
+  --pk-bar: #1d1d1f;
+  --pk-ink: #f5f5f7;
+  --pk-muted: #a1a1aa;
+  --pk-line: #353538;
+  --pk-soft: #2c2c2f;
+  --pk-soft2: #3a3a3d;
+  --pk-tab-bg: #007aff;
+  --pk-tab-ink: #ffffff;
+  --pk-code: #9cc9ff;
+  --pk-shadow: none;
+}
+.demo-toolbar { display: flex; align-items: center; gap: 6px; height: 46px; padding: 8px 10px; background: var(--pk-bar); border: 1px solid var(--pk-line); border-radius: var(--r-sm); box-shadow: var(--pk-shadow); cursor: move; }
+.demo-toolbar.frozen { border-color: var(--primary); }
+.demo-toolbar button { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border: 0; border-radius: 0; background: var(--pk-soft2); color: var(--pk-ink); padding: 0; }
+.demo-toolbar button:hover { background: var(--pk-line); }
+.demo-toolbar button.active { background: var(--primary); color: #ffffff; }
+.demo-toolbar button:disabled { opacity: .35; cursor: default; }
+.demo-toolbar .primary { flex: 1; width: auto; border-radius: 0; background: var(--primary); color: #ffffff; font-weight: 500; font-size: 12px; }
+.demo-toolbar .primary:hover { background: #0069d9; }
+.demo-toolbar svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.demo-settings { padding: 0; border-bottom: 0; display: none; position: absolute; bottom: 100%; left: 0; right: 0; height: 310px; margin-bottom: 6px; overflow: hidden; background: var(--pk-bg); border: 1px solid var(--pk-line); border-radius: var(--r-sm); box-shadow: var(--pk-shadow); }
+.demo-settings.open { display: flex; flex-direction: column; }
+.demo-settings-hd { padding: 10px 14px 8px; font: 400 12px/16px var(--mono); color: var(--pk-muted); }
+.demo-tabs { display: flex; gap: 0; padding: 0 10px 8px; border-bottom: 1px solid var(--pk-line); }
+.demo-tabs button { border: 0; background: transparent; color: var(--pk-muted); border-radius: 0; padding: 4px 10px; font: 400 11px/16px var(--mono); }
+.demo-tabs button.active { background: var(--pk-tab-bg); color: var(--pk-tab-ink); }
+.demo-panel { display: none; flex: 1; overflow-y: auto; padding: 12px 14px; font: 400 11px/16px var(--mono); color: var(--pk-ink); }
+.demo-panel.active { display: block; }
+.demo-panel select { background: var(--pk-bg); color: var(--pk-ink); border: 1px solid var(--pk-line); border-radius: 0; }
+.demo-panel input[type=checkbox] { accent-color: var(--primary); }
+.demo-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
+.demo-row select { padding: 4px 7px; font: 400 11px/16px var(--mono); width: 148px; }
+.demo-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.demo-row input[type=checkbox] { accent-color: var(--primary); margin: 0; }
+.demo-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 12px; }
+.demo-chips button { border: 1px solid var(--pk-line); background: var(--pk-soft); color: var(--pk-ink); border-radius: 0; padding: 3px 8px; font: 400 10.5px/16px var(--mono); }
+.demo-chips button:hover { border-color: var(--primary); }
+.demo-checkgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 10px; }
+.demo-div { border-top: 1px solid var(--pk-line); margin: 10px 0; }
+.demo-path { background: var(--pk-soft); border: 1px solid var(--pk-line); border-radius: var(--r-sm); padding: 7px 9px; font: 400 10.5px/16px var(--mono); color: var(--pk-code); word-break: break-all; max-height: 52px; overflow-y: auto; }
+.demo-path .p-path, .demo-path .p-url, .demo-path .p-key { color: var(--pk-code); }
+.demo-qlist { display: grid; gap: 7px; margin: 10px 0; }
+.demo-qrow { display: flex; gap: 8px; align-items: flex-start; background: var(--pk-soft); border: 1px solid var(--pk-line); border-radius: var(--r-sm); padding: 7px 8px; }
+.demo-qnum { width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: 0; background: var(--primary); color: #ffffff; font-weight: 500; font-size: 10px; }
+.demo-qbody { flex: 1; min-width: 0; }
+.demo-qpath { word-break: break-all; font-size: 10px; color: var(--pk-code); }
+.demo-qacts { display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap; }
+.demo-qacts button { border: 1px solid var(--pk-line); background: var(--pk-bg); color: var(--pk-ink); border-radius: 0; padding: 2px 6px; font: 400 10px/16px var(--mono); }
+.demo-qacts button:hover { border-color: var(--primary); }
+.demo-note-chip { display: inline-block; margin-top: 4px; font-size: 9.5px; color: var(--pk-ink); background: var(--blue-soft); border-radius: var(--r-sm); padding: 1px 6px; }
+.demo-status { display: flex; align-items: center; gap: 10px; padding: 9px 14px; background: var(--surface); border-top: 1px solid var(--border); font: 400 12px/16px var(--mono); color: var(--tertiary); }
+.demo-status .badge { color: var(--primary); }
+.demo-status .copy-mini { margin-left: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--primary); border-radius: 0; padding: 2px 8px; font: 400 11px/16px var(--mono); }
+#dClear { border: 1px solid var(--pk-line); background: var(--pk-bg); color: var(--pk-ink); border-radius: 0; padding: 3px 9px; font: 400 10px/16px var(--mono); }
+.demo-hints { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 14px; font: 400 12px/16px var(--sans); color: var(--tertiary); }
+.demo-hints kbd { font: 400 11px/16px var(--mono); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 1px 6px; color: var(--secondary); }
+.demo-copied { margin-top: 18px; }
+.demo-copied .codebox pre { max-height: 220px; font-size: 12px; }
+
+/* dark code panels */
+.codebox { background: var(--secondary); border: 1px solid var(--secondary); border-radius: var(--r-md); overflow: hidden; margin: 12px 0; }
+.codebox-head { display: flex; align-items: center; gap: 10px; padding: 9px 14px; background: #28282b; border-bottom: 1px solid #353538; font: 400 12px/16px var(--mono); color: var(--muted); }
+.codebox-head .copy-mini { margin-left: auto; border: 1px solid #48484b; background: transparent; color: var(--surface); border-radius: 0; padding: 4px 10px; font: 400 11px/16px var(--mono); }
+.codebox-head .copy-mini:hover { border-color: var(--primary); }
+.codebox pre { margin: 0; padding: 14px 16px; font: 400 12px/20px var(--mono); color: var(--surface); overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+.p-key { color: #7ab6ff; }
+.p-path { color: #ffffff; }
+.p-url { color: #9cc9ff; }
+.p-str { color: var(--muted); }
+
+/* before and after */
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.compare-col { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 22px; }
+.compare-col.with { border-color: var(--primary); }
+.compare-col h3 { margin: 0 0 16px; font: 400 18px/24px var(--mono); color: var(--secondary); }
+.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.steps li { display: flex; align-items: baseline; gap: 11px; color: var(--tertiary); font: 400 14px/20px var(--sans); }
+.steps b { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border: 1px solid var(--border); border-radius: var(--r-sm); color: var(--tertiary); font: 400 12px/16px var(--mono); }
+.compare-col.with .steps b { border-color: var(--primary); color: var(--primary); }
+.paste-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.paste-card { background: var(--secondary); border-radius: var(--r-md); padding: 18px 20px; }
+.paste-card .lbl { font: 400 12px/16px var(--mono); color: #7ab6ff; margin-bottom: 12px; }
+.paste-card pre { margin: 0; font: 400 12px/20px var(--mono); color: var(--surface); white-space: pre-wrap; word-break: break-word; }
+.paste-card .hint { margin-top: 12px; font: 400 12px/16px var(--sans); color: var(--tertiary); }
+
+/* use cases */
+.cards4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.usecase { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 16px; }
+.usecase svg { width: 20px; height: 20px; fill: none; stroke: var(--primary); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-bottom: 12px; }
+.usecase h3 { margin: 0 0 6px; font: 500 14px/20px var(--sans); color: var(--secondary); }
+.usecase p { margin: 0; font: 400 14px/20px var(--sans); color: var(--tertiary); }
+
+/* collapsed technical reference */
+.reference { padding: 72px 0 72px; }
+.ref-intro { margin-bottom: 24px; }
+.ref-intro h2 { font: 400 33px/40px var(--mono); color: var(--secondary); margin: 0 0 6px; }
+.ref-intro p { margin: 0; color: var(--tertiary); font: 400 14px/20px var(--sans); }
+details { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); margin-bottom: 8px; }
+summary { list-style: none; cursor: pointer; padding: 16px; display: flex; align-items: center; gap: 12px; font: 400 14px/20px var(--mono); color: var(--secondary); }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; margin-left: auto; color: var(--tertiary); font: 400 16px/20px var(--mono); }
+details[open] summary::after { content: "−"; color: var(--primary); }
+summary:hover { background: var(--neutral); border-radius: var(--r-md); }
+.sum-note { font: 400 12px/16px var(--mono); color: var(--tertiary); font-weight: 400; }
+.ref-body { border-top: 1px solid var(--border); padding: 18px 20px 22px; font: 400 14px/20px var(--sans); color: var(--tertiary); }
+.ref-body p { margin: 0 0 12px; }
+.ref-body p:last-child { margin-bottom: 0; }
+.ref-body strong { font-weight: 500; color: var(--on-surface); }
+.ref-body code { color: var(--primary); font: 400 12px/16px var(--mono); }
+.ref-body pre.codebox code { color: var(--surface); font: 400 12px/20px var(--mono); }
+.ref-body ul { margin: 0 0 12px; padding-left: 18px; }
+.ref-body li { margin-bottom: 6px; }
+.format-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.format-tabs button { border: 1px solid var(--border); background: var(--surface); color: var(--tertiary); border-radius: 0; padding: 6px 12px; font: 400 12px/16px var(--mono); height: 36px; }
+.format-tabs button:hover { border-color: var(--secondary); color: var(--on-surface); }
+.format-tabs button.active { background: var(--primary); border-color: var(--primary); color: var(--surface); }
+.attr-flow { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 14px; }
+.attr-flow code { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-full); padding: 4px 10px; font: 400 12px/16px var(--mono); color: var(--secondary); }
+.ref-table { width: 100%; border-collapse: collapse; font: 400 14px/20px var(--sans); }
+.ref-table th, .ref-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.ref-table th { color: var(--tertiary); font: 400 12px/16px var(--mono); }
+.ref-table td:first-child { width: 34%; color: var(--on-surface); }
+.layer { display: grid; grid-template-columns: 36px 1fr; gap: 10px; margin-bottom: 10px; }
+.layer b { color: var(--primary); font: 400 12px/20px var(--mono); }
+.layer strong { color: var(--on-surface); font-weight: 500; }
+
+footer { padding: 28px 0 44px; color: var(--tertiary); font: 400 12px/16px var(--mono); }
+.foot-in { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.foot-in strong { color: var(--secondary); font-weight: 400; }
+.foot-sep { margin-left: auto; }
+
+@media (max-width: 780px) {
+  .story, .compare, .paste-pair, .cards4 { grid-template-columns: 1fr 1fr; }
+  .navlinks { display: none; }
+  .repo-link { margin-left: auto; }
+  .wrap { width: min(980px, 100% - 48px); }
+}
+@media (max-width: 620px) {
+  .wrap { width: min(980px, 100% - 32px); }
+  .hero { padding: 48px 0; }
+  section { padding: 52px 0; }
+  .story, .compare, .paste-pair, .cards4 { grid-template-columns: 1fr; }
+  .demo-stage { height: 520px; }
+  .demo-tool { right: 8px; bottom: 8px; max-width: calc(100% - 16px); }
+  .quiet { display: block; margin-left: 0; }
+  .foot-sep { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="#top">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="2.5"/></svg></span>
+      <span>copy-ui-path-lite</span>
+    </a>
+    <span class="chip">v1.15.0</span>
+    <nav class="navlinks" aria-label="Page sections">
+      <a href="#try">Try it</a>
+      <a href="#difference">Before and after</a>
+      <a href="#uses">Uses</a>
+      <a href="#install">Install</a>
+    </nav>
+    <a class="repo-link" href="https://github.com/inxeoz/copy-ui-path-lite" target="_blank" rel="noopener" title="Code repository" aria-label="Code repository">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.19-1.49 3.15-1.18 3.15-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.38-5.25 5.67.41.35.78 1.05.78 2.12 0 1.53-.01 2.76-.01 3.14 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+    </a>
+  </div>
+</header>
+<main class="main" id="top">
+<div class="wrap">
+  <div class="hero">
+    <h1>Point at an element.<br><span>Copy its path.</span></h1>
+    <p class="lede">copy-ui-path-lite is a browser extension. Move the pointer over a button, a picture, or a field on a web page. Click once. The extension puts the path to that element on your clipboard.</p>
+    <div class="actions">
+      <a class="btn primary" href="#try">Try it here</a>
+      <a class="btn" href="#difference">Before and after</a>
+      <span class="quiet">You do not need an account. The extension stores settings in your browser.</span>
+    </div>
+
+    <div class="story" aria-label="Three steps">
+      <div class="story-card">
+        <div class="story-top"><span class="story-n">1</span> Point</div>
+        <div class="story-vis">
+          <div class="mini-browser">
+            <div class="mini-bar"><i></i><i></i><i></i><span>shop.example.com/products/42</span></div>
+            <p class="mini-title">Cotton Jacket</p>
+            <div class="mini-line"></div>
+            <div class="mini-line short"></div>
+          </div>
+          <div class="mini-btn">Add to cart
+            <svg class="mini-pointer" viewBox="0 0 24 24" fill="#fff" stroke="#111" stroke-width="1.5"><path d="M4 3l6.5 17 2.2-6.3L19 11.5z"/></svg>
+          </div>
+        </div>
+        <div class="story-cap">Point at the element you want. The extension draws an outline and corner numbers.</div>
+      </div>
+      <div class="story-card">
+        <div class="story-top"><span class="story-n">2</span> Click</div>
+        <div class="story-vis">
+          <div class="mini-browser">
+            <div class="mini-bar"><i></i><i></i><i></i><span>shop.example.com/products/42</span></div>
+            <p class="mini-title">Cotton Jacket</p>
+            <div class="mini-line"></div>
+            <div class="mini-line short"></div>
+          </div>
+          <div class="mini-hole-label">tl[26,104]</div>
+          <div class="mini-hole">Add to cart</div>
+        </div>
+        <div class="story-cap">Click to copy the path. Press + to collect several elements.</div>
+      </div>
+      <div class="story-card">
+        <div class="story-top"><span class="story-n">3</span> Paste</div>
+        <div class="story-vis">
+          <div class="story-clip">
+            <span class="k">Element path</span>
+            <span class="v">checkout | product-card &gt; add-to-cart</span>
+            <span class="k">Page address</span>
+            <span class="u">https://shop.example.com/products/42</span>
+          </div>
+        </div>
+        <div class="story-cap">Paste the path into a test, a bug report, or a message to an assistant.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- try it -->
+  <section id="try">
+    <div class="sec-head">
+      <h2>Try it here</h2>
+      <p>Move the pointer over the sample page. The blue box follows the element under the pointer. Click a button to add it to the list. Press <strong>Copy path</strong> to copy the list.</p>
+    </div>
+    <p class="demo-note"><strong>This demo runs inside this page.</strong> Install the extension to pick elements on real websites. The extension also saves element screenshots.</p>
+
+    <div class="demo-browser">
+      <div class="demo-chrome">
+        <span class="dots"><i></i><i></i><i></i></span>
+        <span class="demo-url">https://shop.example.com/products/42?variant=jacket</span>
+        <span class="demo-mode" id="demoMode">point to pick</span>
+      </div>
+      <div class="demo-stage" id="demoStage">
+        <div class="demo-page" id="demoPage">
+          <div class="demo-app" data-test-context="checkout">
+            <header class="d-head" data-testid="site-header">
+              <span class="d-brand">Northwind Supply</span>
+              <a href="#cart" data-testid="cart-link" aria-label="Shopping cart, 2 items">Cart (2)</a>
+            </header>
+            <div class="d-main">
+              <section class="d-card" data-testid="product-card" data-testlabel="Cotton Jacket" data-demo-source="src/components/ProductCard.tsx:42" data-demo-chain="App > ThemeProvider > ProductCard" data-demo-framework="React">
+                <div class="d-thumb" data-testid="product-image">
+                  <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='140'%3E%3Crect width='400' height='140' fill='%23d6d3d1'/%3E%3Cpath d='M120 110 L180 30 L240 110 Z' fill='%23a8a29e'/%3E%3C/svg%3E" alt="Cotton Jacket">
+                </div>
+                <h3>Cotton Jacket</h3>
+                <p class="d-price">$84.00</p>
+                <button type="button" class="d-btn primary" data-testid="add-to-cart" data-demo-source="src/components/ProductCard.tsx:44">Add to cart</button>
+                <button type="button" class="d-btn" aria-label="Save Cotton Jacket for later" data-testid="save-later">Save for later</button>
+                <button type="button" class="d-btn" data-testid="out-of-stock" disabled>Another size</button>
+              </section>
+              <section class="d-form-wrap" data-test-context="sign-in">
+                <h4>Sign in to continue</h4>
+                <form id="sign-in-form">
+                  <input class="d-field" type="email" name="email" placeholder="you@example.com" data-testid="email-input" data-demo-source="src/views/CheckoutForm.vue:83" data-demo-framework="Vue" data-demo-chain="App > CheckoutForm > BaseInput">
+                  <button type="button" class="d-btn primary" id="sign-in" data-cy="sign-in-btn" data-demo-source="src/views/CheckoutForm.vue:88" data-demo-framework="Vue" data-demo-chain="App > CheckoutForm > BaseInput">Continue</button>
+                  <button type="button" class="d-btn" data-testid="pay-later" style="z-index: 4;">Pay later</button>
+                </form>
+              </section>
+            </div>
+            <div class="d-shadow-host" data-demo-shadow data-testid="reviews-widget" data-demo-source="src/widgets/Reviews.tsx:19">
+              <span class="d-shadow-inner" data-testid="review-tab">Reviews (18)</span>
+            </div>
+            <div class="d-notice" data-testignore role="status">Free shipping over $50</div>
+            <p class="d-foot">Point at the "Add to cart" button first.</p>
+          </div>
+        </div>
+
+        <svg class="demo-overlay" id="demoOverlay" aria-hidden="true">
+          <path id="demoOcean" fill-rule="evenodd" d=""></path>
+          <path id="demoIsland" d=""></path>
+        </svg>
+        <div class="demo-outline" id="demoOutline"></div>
+        <div class="demo-corner" id="demoCornerTl"></div>
+        <div class="demo-corner" id="demoCornerTr"></div>
+        <div class="demo-corner" id="demoCornerBl"></div>
+        <div class="demo-corner" id="demoCornerBr"></div>
+        <div class="demo-zlabel" id="demoZlabel"></div>
+        <span class="demo-freezechip" id="demoFreezeChip" style="display:none;position:absolute;left:12px;top:12px;z-index:11;background:var(--primary);color:var(--surface);font:10px/1 var(--mono);font-weight:700;padding:5px 8px;border-radius:5px;">Holding target. Left-click to release it.</span>
+
+        <div class="demo-tool" id="demoTool">
+          <div class="demo-settings" id="demoSettings" aria-label="Options">
+            <div class="demo-settings-hd">Options</div>
+            <div class="demo-panel active">
+              <div class="demo-row"><span>Copy style</span>
+                <select id="dFormat">
+                  <option value="context">With details</option>
+                  <option value="pw">Path only</option>
+                  <option value="xpath">XPath</option>
+                  <option value="css">CSS</option>
+                </select>
+              </div>
+              <div class="demo-row"><label><input type="checkbox" id="dInstant"> copy on click</label></div>
+              <div class="demo-row"><label><input type="checkbox" id="dDarkTheme"> dark picker</label></div>
+              <div class="demo-row"><label><input type="checkbox" id="dCornerTl"> show corner numbers</label></div>
+              <div class="demo-div"></div>
+              <div class="demo-path" id="dPathDisplay">Point at an element…</div>
+              <div class="demo-qlist" id="dQueueList"></div>
+              <div class="demo-row" id="dMultiActions" style="display:none;">
+                <span id="dQueueCount" style="color:var(--pk-muted)">0 items</span>
+                <span style="display:flex;gap:6px;">
+                  <button type="button" id="dClear">Clear</button>
+                  <button type="button" id="dCopyAll" style="background:var(--primary);color:#ffffff;border:0;border-radius:0;padding:3px 9px;font-weight:500;">Copy all</button>
+                </span>
+              </div>
+            </div>
+          </div>
+          <div class="demo-toolbar" id="demoToolbar">
+            <button type="button" id="dParent" title="To parent (← / ↑)" aria-label="To parent"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <button type="button" id="dChild" title="To child (→ / ↓)" aria-label="To child"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+            <button type="button" id="dConfig" title="Settings" aria-label="Settings" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+            <button type="button" id="dAdd" title="Add to picked paths (+)" aria-label="Add to picked paths">+</button>
+            <button type="button" class="primary" id="dCopyBtn" title="Copy path" aria-label="Copy path">Copy path</button>
+            <button type="button" id="dMove" title="Drag to move" aria-label="Drag to move"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></button>
+            <button type="button" id="dQuit" title="Reset demo" aria-label="Reset demo"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="demo-status">
+        <span class="badge" id="demoToast">Point at a button in the sample page</span>
+      </div>
+    </div>
+
+    <div class="demo-hints">
+      <span>Click to add an item.</span>
+      <span>Right-click to hold the target.</span>
+      <span>Use arrow keys to move along the page.</span>
+      <span>Press Esc to reset the demo.</span>
+    </div>
+
+    <div class="demo-copied" id="demoCopiedWrap" hidden>
+      <div class="codebox">
+        <div class="codebox-head">
+          <span id="demoCopiedTitle">Copied to clipboard</span>
+          <button type="button" class="copy-mini" data-copy-target="demoCopiedCode">Copy</button>
+        </div>
+        <pre id="demoCopiedCode"></pre>
+      </div>
+      <p class="demo-note" style="margin-top:10px;">The path identifies the element. The extension adds the page address and the source file when available.</p>
+    </div>
+  </section>
+
+  <!-- before and after -->
+  <section id="difference">
+    <div class="sec-head">
+      <h2>Before and after</h2>
+      <p>Both workflows start with the same button. The difference is the number of facts you find and type yourself.</p>
+    </div>
+    <div class="compare">
+      <div class="compare-col">
+        <h3>Without the extension</h3>
+        <ol class="steps">
+          <li><b>1</b> Open the browser developer tools.</li>
+          <li><b>2</b> Find the button in the DOM tree.</li>
+          <li><b>3</b> Write a selector that stays stable.</li>
+          <li><b>4</b> Search the code for the file and line.</li>
+          <li><b>5</b> Note the page address.</li>
+          <li><b>6</b> Take a screenshot.</li>
+          <li><b>7</b> Type the facts into your test or message.</li>
+        </ol>
+      </div>
+      <div class="compare-col with">
+        <h3>With copy-ui-path-lite</h3>
+        <ol class="steps">
+          <li><b>1</b> Start the picker with Ctrl+Shift+X or the toolbar icon.</li>
+          <li><b>2</b> Point at the button.</li>
+          <li><b>3</b> Click the button.</li>
+          <li><b>4</b> Paste the copied text.</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="paste-pair">
+      <div class="paste-card">
+        <div class="lbl">Typed by hand</div>
+        <pre><span class="p-path">button.btn.primary</span></pre>
+        <div class="hint">Two buttons on the page use this class. You still need the file, the page address, and a screenshot.</div>
+      </div>
+      <div class="paste-card">
+        <div class="lbl">Copied with the extension</div>
+        <pre><span class="p-key">- Source:</span> <span class="p-path">@src/components/ProductCard.tsx:42</span>
+<span class="p-key">- Selector:</span> <span class="p-path">product-card &gt; add-to-cart</span>
+<span class="p-key">- Text:</span> <span class="p-str">"Add to cart"</span>
+<span class="p-key">- Page:</span> <span class="p-url">https://shop.example.com/products/42</span></pre>
+        <div class="hint">You paste this block once. The path, the source line, and the page address come together.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- plain use cases -->
+  <section id="uses">
+    <div class="sec-head">
+      <h2>What you can do</h2>
+      <p>The extension supports four everyday tasks. You do not change the website.</p>
+    </div>
+    <div class="cards4">
+      <div class="usecase">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 17 2.3-6.4L19 11.5z"/></svg>
+        <h3>Write a browser test</h3>
+        <p>Copy the path to a button or a field. Paste the path into Playwright or Cypress.</p>
+      </div>
+      <div class="usecase">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-7-4-7 4z"/></svg>
+        <h3>Report a bug</h3>
+        <p>Add the page address, the element, and a saved picture to your report.</p>
+      </div>
+      <div class="usecase">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>
+        <h3>Talk to an assistant</h3>
+        <p>Paste the element you mean. The extension adds the file and line when the browser knows them.</p>
+      </div>
+      <div class="usecase">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h12m0 0l-3-3m3 3l-3 3M20 17H8m0 0l3-3m-3 3l3 3"/></svg>
+        <h3>Copy a network call</h3>
+        <p>The DevTools panel copies a request and its response. You can paste both at once.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- technical details, collapsed by default -->
+    <section class="reference" id="install">
+    <div class="ref-intro">
+      <h2>Install</h2>
+      <p>This section has two short parts. Open a part when you need it.</p>
+    </div>
+
+    <details>
+      <summary>Add to your browser</summary>
+      <div class="ref-body">
+        <p><strong>Firefox:</strong> Open Firefox Add-ons and <a href="https://addons.mozilla.org/en-US/firefox/addon/copy-ui-path-lite/" target="_blank" rel="noopener">install the extension</a>.</p>
+        <p><strong>Chrome or Edge:</strong> Open <code>chrome://extensions</code>. Turn on Developer mode. Select <strong>Load unpacked</strong>. Choose the extension folder.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Controls</summary>
+      <div class="ref-body">
+        <p>Press <code>Ctrl+Shift+X</code> or click the toolbar icon to start the picker. Click an element to add it to the list. Press Copy path to copy the list. Right-click an element to hold it. Press <code>Esc</code> to close the picker.</p>
+      </div>
+    </details>
+  </section>
+</div>
+</main>
+<footer>
+  <div class="wrap foot-in">
+    <strong>copy-ui-path-lite</strong>
+    <span>The extension works in Firefox and Chrome.</span>
+  </div>
+</footer>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function colorLine(line) {
+    var h = esc(line);
+    if (/^## \d+\. Element: /.test(h)) {
+      return h.replace(/^(## \d+\. Element: )(.+)$/, '<span class="p-key">$1</span><span class="p-path">$2</span>');
+    }
+    var m = h.match(/^(- )([^:]+)(: )(.*)$/);
+    if (m) {
+      var key = '<span class="p-key">' + m[1] + m[2] + m[3] + '</span>';
+      var val = m[4];
+      if (val.charAt(0) === '@') val = '<span class="p-path">' + val + '</span>';
+      else if (/^https?:\/\//.test(val)) val = '<span class="p-url">' + val + '</span>';
+      else val = val.replace(/("[^"]*")/g, '<span class="p-str">$1</span>');
+      return key + val;
+    }
+    return h.replace(/(https?:\/\/[^\s"]+)/g, '<span class="p-url">$1</span>');
+  }
+  function highlight(text) { return String(text).split('\n').map(colorLine).join('\n'); }
+  function colorPath(text) {
+    return esc(text).replace(/(https?:\/\/[^\s|]+)/g, '<span class="p-url">$1</span>')
+                    .replace(/^([^<\n]+)$/, '<span class="p-path">$1</span>');
+  }
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () { return legacyCopy(text); });
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+  }
+  document.querySelectorAll('[data-copy-target]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var el = $(btn.getAttribute('data-copy-target'));
+      if (!el) return;
+      copyText(el.textContent).then(function () {
+        var old = btn.textContent;
+        btn.textContent = 'Copied';
+        setTimeout(function () { btn.textContent = old; }, 1100);
+      });
+    });
+  });
+
+  var DEMO_URL = 'https://shop.example.com/products/42?variant=jacket';
+  var TEST_ATTRS = ['data-testid', 'data-test', 'data-cy', 'data-qa', 'data-automation-id',
+    'data-automation', 'data-e2e', 'data-test-id', 'data-component', 'data-element'];
+
+  var stage = $('demoStage'), page = $('demoPage'), overlay = $('demoOverlay');
+  var ocean = $('demoOcean'), island = $('demoIsland'), outline = $('demoOutline');
+  var corners = { tl: $('demoCornerTl'), tr: $('demoCornerTr'), bl: $('demoCornerBl'), br: $('demoCornerBr') };
+  var zlabel = $('demoZlabel'), tool = $('demoTool'), toolbar = $('demoToolbar');
+  var settings = $('demoSettings'), pathDisplay = $('dPathDisplay'), queueList = $('dQueueList');
+  var D = {
+    currentEl: null, currentPath: '', frozen: false, collected: [], chain: [], navEl: null,
+    format: 'context', instant: false, showCorners: false, settingsOpen: false, active: false, drag: null
+  };
+
+  function testAttr(el) {
+    for (var i = 0; i < TEST_ATTRS.length; i++) {
+      var v = el.getAttribute(TEST_ATTRS[i]);
+      if (v) return { name: TEST_ATTRS[i], value: v };
+    }
+    return null;
+  }
+  function siblingIndex(el) {
+    var p = el.parentElement;
+    if (!p) return 1;
+    return Array.prototype.filter.call(p.children, function (c) { return c.tagName === el.tagName; }).indexOf(el) + 1;
+  }
+  function testContext(el) {
+    var cur = el;
+    while (cur && cur !== page) {
+      if (cur.hasAttribute && cur.hasAttribute('data-test-context')) return cur.getAttribute('data-test-context');
+      cur = cur.parentElement;
+    }
+    return '';
+  }
+  function ctxHint(el) {
+    if (testAttr(el)) return '';
+    if (el.id) return '(#' + el.id + ')';
+    if (typeof el.className === 'string' && el.className.trim()) return '(' + el.className.trim().split(/\s+/)[0] + ')';
+    return '';
+  }
+  function segPW(el) {
+    var t = testAttr(el);
+    if (t) {
+      var label = el.getAttribute('data-testlabel');
+      return label ? t.value + '[data-testlabel="' + label + '"]' : t.value;
+    }
+    return el.tagName.toLowerCase() + '[' + siblingIndex(el) + ']' + ctxHint(el);
+  }
+  function segXPath(el) {
+    var t = testAttr(el);
+    return t ? t.value : el.tagName.toLowerCase() + '[' + siblingIndex(el) + ']' + ctxHint(el);
+  }
+  function segCSS(el) {
+    var t = testAttr(el);
+    if (t) return t.value;
+    if (el.id) return '#' + CSS.escape(el.id);
+    var tag = el.tagName.toLowerCase();
+    var cls = (typeof el.className === 'string' && el.className.trim())
+      ? el.className.trim().split(/\s+/).filter(Boolean).map(function (c) { return '.' + CSS.escape(c); }) : [];
+    return tag + (cls.length ? cls.join('') : '') + ':nth-of-type(' + siblingIndex(el) + ')';
+  }
+  function walkUp(el, fn) {
+    var segs = [], cur = el, depth = 0;
+    while (cur && cur !== page && depth < 25) {
+      if (cur.hasAttribute('data-testignore')) { cur = cur.parentElement; depth++; continue; }
+      var plainDiv = cur !== el && cur.tagName === 'DIV' && !cur.id && !testAttr(cur) &&
+        !cur.hasAttribute('data-demo-shadow');
+      if (plainDiv) { cur = cur.parentElement; depth++; continue; }
+      if (cur !== el && cur.hasAttribute('data-demo-shadow')) segs.unshift('{shadow}');
+      segs.unshift(fn(cur));
+      cur = cur.parentElement;
+      depth++;
+    }
+    return segs;
+  }
+  function buildPW(el) {
+    var p = walkUp(el, segPW).join(' > ');
+    var ctx = testContext(el);
+    return ctx ? ctx + ' | ' + p : p;
+  }
+  function buildPath(el, format) {
+    if (format === 'xpath') return '/' + walkUp(el, segXPath).join('/');
+    if (format === 'css') return walkUp(el, segCSS).join(' > ');
+    return buildPW(el);
+  }
+  function relRect(el) {
+    var s = stage.getBoundingClientRect(), r = el.getBoundingClientRect();
+    return { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height, right: r.right - s.left, bottom: r.bottom - s.top };
+  }
+  function zValue(el) {
+    try { var z = getComputedStyle(el).zIndex; return z && z !== 'auto' ? z : null; }
+    catch (e) { return null; }
+  }
+  function textOf(el) { return (el.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function sourceOf(el) {
+    var cur = el, source = null;
+    while (cur && cur !== page) {
+      if (cur.hasAttribute('data-demo-source')) { source = cur.getAttribute('data-demo-source'); break; }
+      cur = cur.parentElement;
+    }
+    return source;
+  }
+  function buildContextText(el) {
+    var t = textOf(el);
+    var lines = ['## 1. Element: ' + el.tagName.toLowerCase() + (t ? ' "' + t.slice(0, 40) + '"' : ''), ''];
+    var src = sourceOf(el);
+    if (src) lines.push('- Source: @' + src);
+    lines.push('- Path: ' + buildPW(el));
+    if (t) lines.push('- Text: "' + t.slice(0, 120) + '"');
+    lines.push('- Page: ' + DEMO_URL);
+    return lines.join('\n');
+  }
+  function buildOutput(el, format) {
+    return format === 'context' ? buildContextText(el) : buildPath(el, format);
+  }
+  function multiOutput() {
+    if (D.format === 'context') {
+      return D.collected.map(function (item, i) {
+        var t = textOf(item.el);
+        return '## ' + (i + 1) + '. Element: ' + item.el.tagName.toLowerCase() + (t ? ' "' + t.slice(0, 40) + '"' : '') +
+          '\n\n' + buildContextText(item.el).split('\n').slice(2).join('\n');
+      }).join('\n\n');
+    }
+    return D.collected.map(function (item) { return buildPath(item.el, D.format); }).join('\n');
+  }
+  function toast(msg) { $('demoToast').textContent = msg; }
+  function showCopied(title, text) {
+    $('demoCopiedTitle').textContent = title;
+    $('demoCopiedCode').innerHTML = highlight(text);
+    $('demoCopiedCode').dataset.raw = text;
+    $('demoCopiedWrap').hidden = false;
+    copyText(text);
+  }
+  function hideSpotlight() {
+    overlay.classList.remove('on');
+    outline.style.display = 'none';
+    Object.keys(corners).forEach(function (k) { corners[k].style.display = 'none'; });
+    zlabel.style.display = 'none';
+  }
+  function updateSpotlight(el) {
+    if (!el) { hideSpotlight(); return; }
+    var sw = stage.clientWidth, sh = stage.clientHeight, r = relRect(el);
+    overlay.classList.add('on');
+    ocean.setAttribute('d', 'M0 0H' + sw + 'V' + sh + 'H0Z M' + r.x + ' ' + r.y + 'h' + r.w + 'v' + r.h + 'h-' + r.w + 'Z');
+    island.setAttribute('d', 'M' + r.x + ' ' + r.y + 'h' + r.w + 'v' + r.h + 'h-' + r.w + 'Z');
+    outline.style.cssText = 'display:block;left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px;';
+    var big = r.w >= 100 && r.h >= 40;
+    ['tl', 'tr', 'bl', 'br'].forEach(function (k) {
+      var node = corners[k];
+      var x = (k[1] === 'l') ? r.x : r.right;
+      var y = (k[0] === 't') ? r.y : r.bottom;
+      node.textContent = k + '[' + Math.round(x) + ',' + Math.round(y) + ']';
+      node.style.left = Math.max(2, (k[1] === 'l') ? x - 4 : x - 86) + 'px';
+      node.style.top = Math.max(2, (k[0] === 't') ? y - 20 : y + 4) + 'px';
+      node.style.display = (big && D.showCorners) ? 'block' : 'none';
+    });
+    var z = zValue(el);
+    zlabel.style.display = (big && z) ? 'block' : 'none';
+    if (big && z) {
+      zlabel.textContent = 'z: ' + z;
+      zlabel.style.left = (r.x + r.w / 2 - 18) + 'px';
+      zlabel.style.top = (r.y + r.h / 2 - 10) + 'px';
+    }
+  }
+  function renderPathDisplay(el) {
+    if (!el) { D.currentPath = ''; pathDisplay.textContent = 'Point at an element…'; return; }
+    D.currentPath = buildPath(el, D.format);
+    pathDisplay.innerHTML = colorPath(D.currentPath);
+  }
+  function chainFrom(el) {
+    var out = [], cur = el, depth = 0;
+    while (cur && cur !== page && depth < 25) {
+      if (!cur.hasAttribute('data-testignore')) out.push(cur);
+      cur = cur.parentElement;
+      depth++;
+    }
+    return out;
+  }
+  function updateNav() {
+    D.chain = chainFrom(D.navEl || D.currentEl);
+    var idx = D.currentEl ? D.chain.indexOf(D.currentEl) : -1;
+    $('dParent').disabled = idx < 0 || idx >= D.chain.length - 1;
+    $('dChild').disabled = idx <= 0;
+  }
+  function updateUI(el) {
+    if (!el || el === D.currentEl) return;
+    D.currentEl = el;
+    if (D.chain.indexOf(el) < 0) { D.navEl = el; D.chain = chainFrom(el); }
+    updateSpotlight(el);
+    renderPathDisplay(el);
+    updateNav();
+  }
+  function step(delta) {
+    if (!D.currentEl) return;
+    if (D.navEl && D.chain.indexOf(D.currentEl) < 0) updateUI(D.navEl);
+    var idx = D.chain.indexOf(D.currentEl);
+    var next = D.chain[idx + delta];
+    if (next) { D.currentEl = null; updateUI(next); toast('The selection moved one step.'); }
+  }
+  function repositionBadges() {
+    D.collected.forEach(function (item) {
+      if (!item.badge) return;
+      var r = relRect(item.el);
+      item.badge.style.left = Math.max(2, r.right - 12) + 'px';
+      item.badge.style.top = Math.max(2, r.y - 12) + 'px';
+    });
+  }
+  function renderQueue() {
+    queueList.innerHTML = '';
+    D.collected.forEach(function (item, i) {
+      var row = document.createElement('div');
+      row.className = 'demo-qrow';
+      var num = document.createElement('span');
+      num.className = 'demo-qnum';
+      num.textContent = i + 1;
+      var body = document.createElement('div');
+      body.className = 'demo-qbody';
+      var pth = document.createElement('div');
+      pth.className = 'demo-qpath';
+      pth.textContent = buildPath(item.el, 'pw');
+      body.appendChild(pth);
+      var acts = document.createElement('div');
+      acts.className = 'demo-qacts';
+      var copy = document.createElement('button');
+      copy.type = 'button';
+      copy.textContent = 'Copy';
+      copy.addEventListener('click', function () { showCopied('Copied item ' + (i + 1), buildOutput(item.el, D.format)); });
+      var rm = document.createElement('button');
+      rm.type = 'button';
+      rm.textContent = '×';
+      rm.addEventListener('click', function () { removeItem(item.el); });
+      acts.appendChild(copy);
+      acts.appendChild(rm);
+      body.appendChild(acts);
+      row.appendChild(num);
+      row.appendChild(body);
+      queueList.appendChild(row);
+    });
+    var n = D.collected.length;
+    $('dQueueCount').textContent = n + ' picked';
+    $('dMultiActions').style.display = (n || D.settingsOpen) ? 'flex' : 'none';
+    $('dCopyAll').disabled = !n;
+    $('dCopyBtn').textContent = n > 1 ? 'Copy (' + n + ')' : 'Copy path';
+    $('dCopyBtn').title = n > 1 ? 'Copy all ' + n + ' picked items' : 'Copy path';
+    repositionBadges();
+  }
+  function addItem(el) {
+    if (!el) { toast('Point at an element first'); return; }
+    for (var i = 0; i < D.collected.length; i++) {
+      if (D.collected[i].el === el) { toast('Already added #' + (i + 1)); return; }
+    }
+    var badge = document.createElement('button');
+    badge.className = 'demo-badge';
+    badge.type = 'button';
+    badge.style.display = 'inline-flex';
+    badge.innerHTML = '<span class="bn">' + (D.collected.length + 1) + '</span><span class="nx">×</span>';
+    badge.addEventListener('click', function (e) { e.stopPropagation(); removeItem(el); });
+    stage.appendChild(badge);
+    D.collected.push({ el: el, badge: badge });
+    D.navEl = el;
+    D.chain = chainFrom(el);
+    updateNav();
+    renderQueue();
+    toast('Added #' + D.collected.length);
+  }
+  function removeItem(el) {
+    for (var i = 0; i < D.collected.length; i++) {
+      if (D.collected[i].el === el) { D.collected[i].badge.remove(); D.collected.splice(i, 1); break; }
+    }
+    D.collected.forEach(function (item, j) { item.badge.querySelector('.bn').textContent = j + 1; });
+    renderQueue();
+    toast('Removed from list');
+  }
+  function clearQueue() {
+    D.collected.forEach(function (item) { item.badge.remove(); });
+    D.collected = [];
+    renderQueue();
+    toast('List cleared');
+  }
+  function unfreeze() {
+    if (!D.frozen) return;
+    D.frozen = false;
+    toolbar.classList.remove('frozen');
+    $('demoFreezeChip').style.display = 'none';
+    $('demoMode').textContent = 'point to pick';
+    toast('The extension resumes picking.');
+  }
+  function freeze(el) {
+    D.frozen = true;
+    toolbar.classList.add('frozen');
+    $('demoFreezeChip').style.display = 'block';
+    $('demoMode').textContent = 'holding';
+    D.currentEl = null;
+    updateUI(el);
+    toast('The extension holds the target. Left-click to release it.');
+  }
+  function doCopy(stayOpen) {
+    if (!D.currentEl) { toast('Point at an element first'); return; }
+    var text = buildOutput(D.currentEl, D.format);
+    showCopied('Copied to clipboard', text);
+    toast('Copied');
+  }
+  function doCopyAll() {
+    if (!D.collected.length) { toast('The list is empty.'); return; }
+    showCopied('Copied ' + D.collected.length + ' items', multiOutput());
+    toast('Copied ' + D.collected.length + ' items');
+  }
+  function targetFromEvent(e) {
+    var el = e.target;
+    while (el && el !== page) {
+      if (el.hasAttribute && (el.hasAttribute('data-testid') || el.hasAttribute('data-cy') || el.hasAttribute('data-testignore') ||
+          el.hasAttribute('data-demo-shadow') || el.id || /^(BUTTON|INPUT|A|SECTION|HEADER|FORM|H3|H4|IMG)$/.test(el.tagName))) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  page.addEventListener('mousemove', function (e) {
+    D.active = true;
+    if (D.frozen || D.drag) return;
+    var el = targetFromEvent(e);
+    if (el) updateUI(el);
+  });
+  page.addEventListener('mouseleave', function () { D.active = false; });
+  page.addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+    var el = targetFromEvent(e);
+    if (el) freeze(el);
+  });
+  page.addEventListener('click', function (e) {
+    var el = targetFromEvent(e);
+    if (D.frozen) { unfreeze(); return; }
+    if (!el) return;
+    D.currentEl = null;
+    updateUI(el);
+    if (D.instant) { D.navEl = el; D.chain = chainFrom(el); doCopy(e.ctrlKey || e.metaKey); }
+    else addItem(el);
+  });
+  page.addEventListener('scroll', repositionBadges, true);
+  window.addEventListener('resize', repositionBadges);
+
+  $('dAdd').addEventListener('click', function (e) {
+    e.stopPropagation();
+    addItem(D.currentEl);
+    if (D.frozen) unfreeze();
+  });
+  $('dCopyBtn').addEventListener('click', function (e) {
+    if (D.collected.length > 1) doCopyAll();
+    else doCopy(e.ctrlKey || e.metaKey);
+  });
+  $('dCopyAll').addEventListener('click', doCopyAll);
+  $('dClear').addEventListener('click', clearQueue);
+  $('dParent').addEventListener('click', function () { step(1); });
+  $('dChild').addEventListener('click', function () { step(-1); });
+  $('dConfig').addEventListener('click', function (e) {
+    e.stopPropagation();
+    D.settingsOpen = !D.settingsOpen;
+    settings.classList.toggle('open', D.settingsOpen);
+    $('dConfig').classList.toggle('active', D.settingsOpen);
+    $('dConfig').setAttribute('aria-expanded', String(D.settingsOpen));
+    renderQueue();
+  });
+  $('dFormat').addEventListener('change', function () {
+    D.format = this.value;
+    renderPathDisplay(D.currentEl);
+    toast('Copy style: ' + this.options[this.selectedIndex].text);
+  });
+  $('dInstant').addEventListener('change', function () { D.instant = this.checked; });
+  $('dDarkTheme').addEventListener('change', function () { tool.classList.toggle('dark', this.checked); });
+  $('dCornerTl').addEventListener('change', function () { D.showCorners = this.checked; updateSpotlight(D.currentEl); });
+
+  toolbar.addEventListener('mousedown', function (e) {
+    if (e.target.closest('button')) return;
+    var r = tool.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    D.drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (!D.drag) return;
+    var s = stage.getBoundingClientRect();
+    var x = Math.max(4, Math.min(e.clientX - s.left - D.drag.dx, stage.clientWidth - tool.offsetWidth - 4));
+    var y = Math.max(4, Math.min(e.clientY - s.top - D.drag.dy, stage.clientHeight - toolbar.offsetHeight - 4));
+    tool.style.right = 'auto'; tool.style.bottom = 'auto';
+    tool.style.left = x + 'px'; tool.style.top = y + 'px';
+  });
+  document.addEventListener('mouseup', function () { D.drag = null; });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && D.active) {
+      if (D.frozen) { unfreeze(); return; }
+      if (D.settingsOpen) { $('dConfig').click(); return; }
+      resetDemo();
+      return;
+    }
+    if (!D.active) return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { step(1); e.preventDefault(); }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { step(-1); e.preventDefault(); }
+  });
+  function resetDemo() {
+    D.currentEl = null; D.frozen = false; D.navEl = null; D.chain = []; D.drag = null;
+    D.settingsOpen = false;
+    tool.style.left = ''; tool.style.top = ''; tool.style.right = ''; tool.style.bottom = '';
+    toolbar.classList.remove('frozen');
+    tool.classList.remove('dark');
+    $('demoFreezeChip').style.display = 'none';
+    $('demoMode').textContent = 'point to pick';
+    D.instant = false; D.showCorners = false; D.format = 'context';
+    $('dInstant').checked = false; $('dDarkTheme').checked = false;
+    $('dCornerTl').checked = false; $('dFormat').value = 'context';
+    settings.classList.remove('open');
+    $('dConfig').classList.remove('active');
+    clearQueue();
+    hideSpotlight();
+    renderPathDisplay(null);
+    updateNav();
+    $('demoCopiedWrap').hidden = true;
+    toast('Point at a button in the sample page');
+  }
+  $('dQuit').addEventListener('click', resetDemo);
+  renderPathDisplay(null);
+  renderQueue();
+  updateNav();
+})();
+</script>
+</body>
+</html>
