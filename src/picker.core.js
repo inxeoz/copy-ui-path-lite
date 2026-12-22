@@ -330,7 +330,7 @@
   }
   function buildContextParts(el) {
     var segs = [];
-    var text = (el.textContent || '').trim().replace(/\s+/g, ' ');
+    var text = pageText(el);
     if (text) {
       text = text.length > 40 ? text.slice(0, 37) + '...' : text;
       segs.push({ type: PART.CTX_KEY, value: 'text' });
@@ -623,24 +623,16 @@
     return text;
   }
 
+  // Picker chrome lives in the light DOM. One selector drives hide, text, and HTML filtering.
+  var CHROME_SELECTOR = '#ctp-picker-root, #ctp-lite-toast, .ctp-badge, .ctp-corner, .ctp-highlight, .ctp-center-label';
+
   // Hide the picker's own chrome (toolbox, toast, numbered badges, overlays
   // and picked-element outlines) while captureVisibleTab takes the shot.
   function hidePickerChrome() {
-    var hidden = [];
-    function hide(el) {
-      if (!el || !el.style || el.style.display === 'none') return;
-      var prev = el.style.getPropertyValue('display');
-      var prio = el.style.getPropertyPriority('display');
-      el.style.setProperty('display', 'none', 'important');
-      hidden.push({ el: el, prev: prev, prio: prio });
-    }
-    hide(host);
-    hide(hlEl);
-    if (cornerLabels) cornerLabels.forEach(hide);
-    hide(centerLabel);
-    hide(document.getElementById('ctp-lite-toast'));
-    var badges = document.querySelectorAll('.ctp-badge');
-    for (var i = 0; i < badges.length; i++) hide(badges[i]);
+    // A style rule also covers chrome created after hide, such as a copy toast.
+    var style = document.createElement('style');
+    style.textContent = CHROME_SELECTOR + '{display:none !important;}';
+    document.head.appendChild(style);
     var outlines = [];
     for (var j = 0; j < collected.length; j++) {
       var item = collected[j];
@@ -652,12 +644,7 @@
       outlines.push({ el: item.el, prev: cur });
     }
     return function restorePickerChrome() {
-      for (var k = 0; k < hidden.length; k++) {
-        var h = hidden[k];
-        if (h.prio) h.el.style.setProperty('display', h.prev, h.prio);
-        else if (h.prev) h.el.style.setProperty('display', h.prev);
-        else h.el.style.removeProperty('display');
-      }
+      style.remove();
       for (var m = 0; m < outlines.length; m++) outlines[m].el.style.outline = outlines[m].prev;
     };
   }
@@ -673,25 +660,42 @@
     return { left: left, top: top, width: right - left, height: bottom - top };
   }
 
+  // Serialize capture requests so hide and restore never overlap between calls.
+  var CAPTURE_TIMEOUT_MS = 15000;
+  var captureQueue = Promise.resolve();
+
   function captureElementScreenshot(el) {
     if ((!settings.includeImagePath && !settings.includeImageBase64) || !el) return Promise.resolve(null);
-    var rect = null;
-    try { rect = el.getBoundingClientRect(); } catch (e) { rect = null; }
-    if (!rect || !rect.width || !rect.height) { console.log('[copy-ui-path-lite] bad rect', rect && rect.width, rect && rect.height); return Promise.resolve(null); }
-    var vw = window.innerWidth || 0;
-    var vh = window.innerHeight || 0;
-    var vis = visibleCaptureRect(rect, vw, vh);
-    var restoreChrome = hidePickerChrome();
-    return sendMessage({ action: 'ctp-capture-visible' }).then(function (res) {
-      restoreChrome();
-      if (!res || !res.dataUrl) {
-        console.error('[copy-ui-path-lite] screenshot capture failed:', res && res.error);
+    var rect, vw, vh, vis;
+    var job = captureQueue.then(function () {
+      rect = null;
+      try { rect = el.getBoundingClientRect(); } catch (e) { rect = null; }
+      if (!rect || !rect.width || !rect.height) { console.log('[copy-ui-path-lite] bad rect', rect && rect.width, rect && rect.height); return null; }
+      vw = window.innerWidth || 0;
+      vh = window.innerHeight || 0;
+      vis = visibleCaptureRect(rect, vw, vh);
+      if (vis.width < 1 || vis.height < 1) { console.log('[copy-ui-path-lite] element outside viewport', rect); return null; }
+      var restoreChrome = hidePickerChrome();
+      var timer;
+      var timeout = new Promise(function (resolve) {
+        timer = setTimeout(function () { resolve({ dataUrl: null, error: 'capture timeout' }); }, CAPTURE_TIMEOUT_MS);
+      });
+      return Promise.race([sendMessage({ action: 'ctp-capture-visible' }), timeout]).then(function (res) {
+        clearTimeout(timer);
+        restoreChrome();
+        return res;
+      });
+    });
+    captureQueue = job.catch(function () {});
+    return job.then(function (res) {
+      if (!res) return null;
+      if (!res.dataUrl) {
+        console.error('[copy-ui-path-lite] screenshot capture failed:', res.error);
         return null;
       }
       return new Promise(function (resolve) {
         var img = new Image();
         img.onload = function () { console.log('[copy-ui-path-lite] capture crop img onload');
-          if (vis.width < 1 || vis.height < 1) { console.log('[copy-ui-path-lite] element outside viewport', rect); resolve(null); return; }
           var dpr = window.devicePixelRatio || 1;
           var scaleX = vw > 0 ? img.width / vw : dpr;
           var scaleY = vh > 0 ? img.height / vh : dpr;
@@ -733,9 +737,6 @@
         img.onerror = function () { console.error("[copy-ui-path-lite] capture crop img onerror"); resolve(null); };
         img.src = res.dataUrl;
       });
-    }, function (err) {
-      restoreChrome();
-      throw err;
     });
   }
 
@@ -1069,7 +1070,7 @@
 
   function candidateStrings(el) {
     var out = [];
-    var text = (el.textContent || '').trim().replace(/\s+/g, ' ');
+    var text = pageText(el);
     if (text && text.length >= 4 && text.length <= 80) out.push(text);
     var aria = el.getAttribute && el.getAttribute('aria-label');
     if (aria && aria.trim().length >= 3) out.push(aria.trim());
@@ -1222,13 +1223,7 @@
 
   // ── Fingerprint ─────────────────────────────────────────────────
   function isPickerChrome(el) {
-    if (!el || el.nodeType !== 1) return false;
-    if (el.id === 'ctp-picker-root' || el.id === 'ctp-lite-toast') return true;
-    if (el.classList) {
-      if (el.classList.contains('ctp-badge') || el.classList.contains('ctp-corner') ||
-          el.classList.contains('ctp-highlight') || el.classList.contains('ctp-center-label')) return true;
-    }
-    return false;
+    return !!el && el.nodeType === 1 && el.matches(CHROME_SELECTOR);
   }
 
   function pageText(el) {
@@ -1237,6 +1232,7 @@
     function walk(node) {
       if (node.nodeType === 3) { out.push(node.nodeValue); return; }
       if (node.nodeType !== 1 || isPickerChrome(node)) return;
+      if (node.tagName === 'STYLE' || node.tagName === 'SCRIPT') return;
       for (var i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i]);
     }
     for (var j = 0; j < el.childNodes.length; j++) walk(el.childNodes[j]);
@@ -1245,7 +1241,7 @@
 
   function pageHTML(el) {
     var clone = el.cloneNode(true);
-    var chrome = clone.querySelectorAll('#ctp-picker-root, #ctp-lite-toast, .ctp-badge, .ctp-corner, .ctp-highlight, .ctp-center-label');
+    var chrome = clone.querySelectorAll(CHROME_SELECTOR);
     for (var i = 0; i < chrome.length; i++) chrome[i].remove();
     return clone.outerHTML;
   }

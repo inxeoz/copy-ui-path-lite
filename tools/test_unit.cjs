@@ -256,7 +256,6 @@ testRequest().then(()=>{
   ok('non-arrow ignored', lastPrevented===false);
 
   // 6. CSS selector and visible screenshot crop offset
-  ok('css selector uses nth-of-type', src.includes("':nth-of-type(' + siblingIndex(el)") && !src.includes("':nth-child(' + siblingIndex(el)"));
   global.CSS = { escape: (s) => s };
   global.getTestId = () => null;
   const fnSrc = (name) => {

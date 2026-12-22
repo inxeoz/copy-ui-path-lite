@@ -325,6 +325,54 @@ def main() -> int:
         check("capture-restores-picker-chrome", restored)
         ctx_text = driver.execute_script("return window.__ctp_context.build(document.body);")
         check("context-excludes-toast", "Added #1" not in ctx_text)
+        ctx_path = driver.execute_script("""
+          window.__ctp_multi.setFormat('classic-context');
+          window.__ctp_multi.addEl(document.body);
+          var out = window.__ctp_multi.output();
+          window.__ctp_multi.setFormat('context');
+          window.__ctp_multi.clear();
+          return out;
+        """)
+        check("context-path-excludes-toast", "Added #1" not in ctx_path, str(ctx_path)[:200])
+
+        # 10c. Overlapping captures keep chrome hidden for every shot.
+        driver.execute_script("""
+          window.__ctpCaptureSnapshots = [];
+          window.chrome = { runtime: { sendMessage: function (msg, cb) {
+            if (msg.action === 'ctp-capture-visible') {
+              if (window.__ctpCaptureSnapshots.length === 1) {
+                window.__ctp_multi.addEl(document.body);
+              }
+              var vis = function (sel) {
+                var e = document.querySelector(sel);
+                return e ? getComputedStyle(e).display : 'absent';
+              };
+              window.__ctpCaptureSnapshots.push({
+                host: vis('#ctp-picker-root'),
+                toast: vis('#ctp-lite-toast'),
+                badge: vis('.ctp-badge')
+              });
+              setTimeout(function () {
+                cb({ dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' });
+              }, 60);
+            } else cb({});
+          }}};
+          var el = document.querySelector('[data-testid="game-title"]');
+          window.__ctp_multi.addEl(el);
+          window.__ctp_multi.capture(el);
+          window.__ctp_multi.capture(el);
+        """)
+        for _ in range(20):
+            if len(driver.execute_script("return window.__ctpCaptureSnapshots || [];")) >= 2:
+                break
+            time.sleep(0.1)
+        snaps = driver.execute_script("return window.__ctpCaptureSnapshots || [];")
+        both_hidden = len(snaps) == 2 and all(all(v == 'none' for v in s.values()) for s in snaps)
+        check("overlapping-captures-hide-chrome", both_hidden, json.dumps(snaps))
+        time.sleep(0.2)
+        restored_twice = driver.execute_script(
+            "return getComputedStyle(document.getElementById('ctp-picker-root')).display !== 'none';")
+        check("overlapping-captures-restore-chrome", restored_twice)
         driver.execute_script("delete window.chrome; window.__ctp_multi.clear();")
 
         # 11. Escape quits (last: destroys the picker)
